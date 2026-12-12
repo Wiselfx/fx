@@ -936,7 +936,7 @@ pub fn isReadOnlyToolName(name: []const u8) bool {
 }
 
 const shell_only_tools = blk: {
-    var tools: [1]tool_dispatch.Tool = .{if (build_options.builtin_tools) shell else nameOnly(shell)};
+    const tools: [1]tool_dispatch.Tool = .{if (build_options.builtin_tools) shell else nameOnly(shell)};
     break :blk tools;
 };
 
