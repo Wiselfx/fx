@@ -107,12 +107,6 @@ function toolMarker(index: number): string {
   return `CTRL_O_BRUTAL_TOOL_${pad(index)}`;
 }
 
-function compactToolMarker(index: number): string {
-  return index % 5 === 2 || index % 5 === 4
-    ? toolMarker(index)
-    : fixturePath(index);
-}
-
 function fixturePath(index: number): string {
   return `fixture-${pad(index)}.txt`;
 }
@@ -233,34 +227,21 @@ function toolEvent(index: number, fileLines: number): object {
     type: "tool-call",
     toolCallId: `ctrl-o-brutal-call-${pad(index)}`,
   };
+  const shell = (command: string) => ({
+    ...common,
+    toolName: "shell",
+    input: { action: "run", command, timeout_ms: 600_000 },
+  });
   switch (index % 5) {
     case 0:
     case 1:
-      return { ...common, toolName: "read_file", input: { path, line_count: fileLines } };
+      return shell(`sed -n '1,${fileLines}p' ${path}`);
     case 2:
-      return {
-        ...common,
-        toolName: "grep_files",
-        input: {
-          pattern: marker,
-          path,
-          mode: "matches",
-          head_limit: 20,
-          context_lines: 1,
-        },
-      };
+      return shell(`grep -n -- ${marker} ${path}`);
     case 3:
-      return {
-        ...common,
-        toolName: "glob_files",
-        input: { pattern: path, mode: "matches" },
-      };
+      return shell(`ls ${path}`);
     default:
-      return {
-        ...common,
-        toolName: "read_file",
-        input: { path: `missing-${marker}.txt`, line_count: fileLines },
-      };
+      return shell(`cat missing-${marker}.txt`);
   }
 }
 
@@ -973,17 +954,14 @@ async function runStress(config: StressConfig): Promise<StressRoot> {
     // Held transcript rows settle into native scrollback on the frames
     // right after the answer completes; wait for the settled markers
     // instead of asserting one racy snapshot.
-    await waitForScrollback(session, compactToolMarker(0), TIMEOUT);
-    const history = await waitForScrollback(
-      session,
-      compactToolMarker(totalTools - 1),
-      TIMEOUT,
-    );
+    const lastTail = `${TAIL_SENTINEL}_B${pad(config.batches - 1, 2)}`;
+    await waitForScrollback(session, lastTail, TIMEOUT);
+    const history = await waitForScrollback(session, lastTail, TIMEOUT);
     expect(longestBlankRun(history)).toBeLessThanOrEqual(MAX_HISTORY_BLANK_ROWS);
     expect(countOccurrences(history, HISTORY_DONE)).toBe(1);
     expect(history).toContain(firstChatMarker(config));
     expect(history).toContain(lastChatMarker(config));
-    expect(history).toContain(compactToolMarker(0));
+    expect(history).toContain(`${TAIL_SENTINEL}_B00`);
 
     await verifyTailSurvivesFull(session);
     expect(readFileSync(paths.stderrPath, "utf8")).toBe("");
@@ -1307,7 +1285,7 @@ test.skipIf(!tmuxAvailable())(
     );
     writeFileSync(join(paths.workspace, "saved.txt"), lines.join("\n") + "\n");
     const savedGateway = startFakeGateway([
-      fakeGatewayToolCall("saved-read", "read_file", { path: "saved.txt", line_count: 300 }),
+      fakeGatewayToolCall("saved-read", "shell", { action: "run", command: "cat saved.txt", timeout_ms: 600_000 }),
       fakeGatewayFinalText("Saved read complete."),
     ]);
     let active: TmuxSession | null = null;

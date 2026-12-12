@@ -614,7 +614,10 @@ async function runStress(config: Config): Promise<Paths> {
     await waitForScrollback(session, lastChatMarker, TIMEOUT * 4);
     expect(await session.captureFullScrollback()).toContain("RESUME_CHAT_000000");
     expect(await session.captureFullScrollback()).toContain(lastChatMarker);
-    expect(await session.captureFullScrollback()).toContain("resume-tool-payload.txt");
+    // Shell history groups by first command word ("Ran sed · 4 calls"), so the
+    // payload path itself is not shown; the group proves tool rows survived.
+    await waitForScrollback(session, "Ran sed", TIMEOUT * 4);
+    expect(await session.captureFullScrollback()).toContain("Ran sed");
 
     if (profiler) await profiler.exited;
     expect(readFileSync(paths.stderr, "utf8")).toBe("");

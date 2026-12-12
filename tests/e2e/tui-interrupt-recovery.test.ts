@@ -235,7 +235,7 @@ describe.skipIf(SKIP)("tui: interrupt recovery", () => {
       const followUp: HoldState = { started: false, cancelled: false, cancelCount: 0, released: false };
       gateway = startFakeGateway([
         () => heldUntilReleasedResponse(held, ""),
-        fakeGatewayToolCall("read-probe", "read_file", { path: "probe.txt" }),
+        fakeGatewayToolCall("read-probe", "shell", { action: "run", command: "cat probe.txt" }),
         () => heldUntilReleasedResponse(followUp, ""),
         fakeGatewayFinalText("CANCEL_NEXT_PROMPT_COMPLETE"),
       ]);
@@ -268,7 +268,7 @@ describe.skipIf(SKIP)("tui: interrupt recovery", () => {
       await waitForCondition(() => followUp.started, "follow-up request after tool completion");
       await session.waitForText("Working", TIMEOUT);
       const activeGrid = await session.capturePaneGrid();
-      expect(activeGrid.join("\n")).toContain("Read probe.txt");
+      expect(activeGrid.join("\n")).toContain("Ran cat");
       expect(activeGrid.join("\n")).toContain("Working");
       expect(gateway.requests[1]!.body).toContain("<turn_aborted>");
       expect(gateway.requests[1]!.body).not.toContain("<user_steering>");
@@ -291,7 +291,7 @@ describe.skipIf(SKIP)("tui: interrupt recovery", () => {
         "final prompt completion",
       );
       const scrollback = await session.captureFullScrollback();
-      expect(scrollback).toContain("Read probe.txt");
+      expect(scrollback).toContain("Ran cat");
       expect(countOccurrences(scrollback, "What can fx do differently?")).toBe(2);
       expect((await session.capturePaneGrid()).join("\n")).not.toContain("Working");
       expect(gateway.requests).toHaveLength(4);
@@ -880,11 +880,17 @@ while :; do sleep 1; done
         writeFileSync(join(corpus, `candidate-${index}.txt`), "ordinary corpus text\n");
       }
 
+      writeFileSync(
+        join(workspace, "held-grep.sh"),
+        `#!/bin/sh\nwhile [ ! -f "$1" ]; do sleep 0.05; done\ngrep -rn ${pattern} corpus\n`,
+      );
+      chmodSync(join(workspace, "held-grep.sh"), 0o755);
+
       gateway = startFakeGateway([
-        fakeGatewayToolCall(callId, "grep_files", {
-          path: "corpus",
-          pattern,
-          head_limit: 5,
+        fakeGatewayToolCall(callId, "shell", {
+          action: "run",
+          command: `./held-grep.sh ${JSON.stringify(releasePath)}`,
+          timeout_ms: 600_000,
         }),
       ]);
       session = await TmuxSession.create({
@@ -903,15 +909,13 @@ while :; do sleep 1; done
           FX_MODEL: FAKE_GATEWAY_MODEL,
           FX_TRACE_SCOPES: `${TRACE_SCOPES},tool,ui_activity`,
           FX_TRACE_LOG: tracePath,
-          // The search holds its result until this file exists, so it is
-          // still running when the turn is cancelled.
-          FX_TEST_GREP_RELEASE: releasePath,
+          FX_PERMISSION_MODE: "full-access",
         },
       });
       await session.waitForComposer(TIMEOUT);
 
       await session.sendText("Search the prepared corpus.");
-      await session.waitForText(`Searching ${pattern}`, TIMEOUT);
+      await session.waitForText("Running ./held-grep.sh", TIMEOUT);
       expect(readTrace(tracePath)).not.toContain(
         `event=after_tool_execution call_id=${callId}`,
       );
@@ -926,19 +930,19 @@ while :; do sleep 1; done
       expect(readTrace(tracePath)).not.toContain(
         `event=after_tool_execution call_id=${callId}`,
       );
-      const shownRows = rowsNaming(await session.capturePane(), pattern);
-      expect(shownRows.join("\n")).toContain(`Cancelled ${pattern}`);
+      const shownRows = rowsNaming(await session.capturePane(), "held-grep.sh");
+      expect(shownRows.join("\n")).toContain("Cancelled ./held-grep.sh");
       writeFileSync(releasePath, "");
       await waitForTrace(tracePath, `event=after_tool_execution`, TIMEOUT);
       await waitForTrace(tracePath, "finish processing queued=0", TIMEOUT);
-      await expectRowsUnchanged(session, pattern, shownRows);
+      await expectRowsUnchanged(session, "held-grep.sh", shownRows);
 
       const trace = readTrace(tracePath);
       const traceLines = trace.split("\n");
       const completedToolIndex = traceLines.findIndex((line) =>
         line.includes("event=after_tool_execution") &&
         line.includes(`call_id=${callId}`) &&
-        line.includes("name=grep_files") &&
+        line.includes("name=shell") &&
         line.includes("result_kind=model_output")
       );
       expect(completedToolIndex).toBeGreaterThanOrEqual(0);
@@ -968,10 +972,19 @@ while :; do sleep 1; done
       const releasePath = join(root, "grep-release");
       const pattern = "LATE_START_NEEDLE";
       const callId = "late_start_grep";
-      const input = { pattern, head_limit: 5 };
+      const input = {
+        action: "run",
+        command: `./held-grep.sh ${JSON.stringify(releasePath)}`,
+        timeout_ms: 600_000,
+      };
       mkdirSync(join(home, ".fx"), { recursive: true });
       mkdirSync(workspace, { recursive: true });
       writeFileSync(join(home, ".fx", "settings.json"), "{}");
+      writeFileSync(
+        join(workspace, "held-grep.sh"),
+        `#!/bin/sh\nwhile [ ! -f "$1" ]; do sleep 0.05; done\ngrep -rn ${pattern} .\n`,
+      );
+      chmodSync(join(workspace, "held-grep.sh"), 0o755);
 
       // The call's streamed row comes after the first text. Its start waits
       // until the screen has taken the many small pieces of text after it,
@@ -979,10 +992,10 @@ while :; do sleep 1; done
       gateway = startFakeGateway([
         fakeGatewaySse([
           { type: "text-delta", id: "lead", delta: "Searching the workspace.\n\n" },
-          { type: "tool-input-start", id: callId, toolName: "grep_files" },
+          { type: "tool-input-start", id: callId, toolName: "shell" },
           { type: "tool-input-delta", id: callId, delta: JSON.stringify(input) },
           { type: "tool-input-end", id: callId },
-          { type: "tool-call", toolCallId: callId, toolName: "grep_files", input },
+          { type: "tool-call", toolCallId: callId, toolName: "shell", input },
           ...Array.from({ length: 600 }, () => ({ type: "text-delta", id: "tail", delta: "go on. " })),
           { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" } },
         ]),
@@ -1003,8 +1016,7 @@ while :; do sleep 1; done
           FX_MODEL: FAKE_GATEWAY_MODEL,
           FX_TRACE_SCOPES: `${TRACE_SCOPES},tool,ui_activity,worker`,
           FX_TRACE_LOG: tracePath,
-          // The search holds its result until this file exists.
-          FX_TEST_GREP_RELEASE: releasePath,
+          FX_PERMISSION_MODE: "full-access",
         },
       });
       await session.waitForComposer(TIMEOUT);
@@ -1022,14 +1034,14 @@ while :; do sleep 1; done
         if (Date.now() > cancelDeadline) throw new Error("Timed out waiting for the cancelled row.");
         await Bun.sleep(50);
       }
-      const shownRows = rowsNaming(await scrollback(), pattern);
-      expect(shownRows.join("\n")).toContain(`Cancelled ${pattern}`);
+      const shownRows = rowsNaming(await scrollback(), "held-grep.sh");
+      expect(shownRows.join("\n")).toContain("Cancelled ./held-grep.sh");
       writeFileSync(releasePath, "");
       // The call's start reaches the transcript after the cancel.
       await waitForTrace(tracePath, "lifecycle_reduced kind=authoritative_started turn_id=1", TIMEOUT);
       await waitForTrace(tracePath, "finish processing queued=0", TIMEOUT);
-      await expectRowsUnchanged(session, pattern, shownRows, scrollback);
-      expect(await scrollback()).not.toContain("● grep_files");
+      await expectRowsUnchanged(session, "held-grep.sh", shownRows, scrollback);
+      expect(await scrollback()).not.toContain("● Ran ./held-grep.sh");
       expect(readTrace(tracePath)).toContain("late lifecycle event ignored turn_id=1 kind=authoritative_started");
       expect(readFileSync(stderrPath, "utf8")).toBe("");
       expect(session.isPaneAlive()).toBe(true);
