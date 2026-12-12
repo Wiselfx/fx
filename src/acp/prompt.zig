@@ -7990,25 +7990,17 @@ test "ACP plan mode validates registered tools against mode policy" {
     defer validation_arena.deinit();
     const arena = validation_arena.allocator();
 
-    const allowed = try validateToolCallTexts(&ctx, arena, .{
-        .id = "call_read",
-        .name = "read_file",
-        .arguments_json = "{\"path\":\"README.md\"}",
-    });
-    switch (allowed.result) {
-        .valid => {},
-        else => return error.TestExpectedEqual,
-    }
-
+    // Fork: shell is the only registered tool and it is not read-only, so
+    // plan mode denies it like any other non-read-only registered tool.
     const denied = try validateToolCallTexts(&ctx, arena, .{
-        .id = "call_write",
-        .name = "write_file",
-        .arguments_json = "{}",
+        .id = "call_shell",
+        .name = "shell",
+        .arguments_json = "{\"action\":\"run\",\"command\":\"cat README.md\"}",
     });
     switch (denied.result) {
         .failure => |body| {
             // The validation arena owns `body`.
-            try std.testing.expect(std.mem.find(u8, body, "\"tool_name\":\"write_file\"") != null);
+            try std.testing.expect(std.mem.find(u8, body, "\"tool_name\":\"shell\"") != null);
             try std.testing.expect(std.mem.find(u8, body, "Plan mode only allows read-only workspace inspection tools.") != null);
         },
         else => return error.TestExpectedEqual,
@@ -9214,11 +9206,11 @@ test "ACP deps validate malformed registered calls" {
     try deps.finalize_turn(deps.ctx, 8, .completed, null);
     const validate = deps.validate_tool_call_texts orelse return error.TestExpectedEqual;
     const result = (try validate(deps.ctx, arena, .{
-        .id = "fetch",
-        .name = "web_fetch",
-        .arguments_json = "{\"url\":1}",
+        .id = "compile",
+        .name = "shell",
+        .arguments_json = "{\"action\":\"run\",\"command\":1}",
     })).result;
-    try std.testing.expectEqualStrings("web_fetch field \"url\" must be a string", result.failure);
+    try std.testing.expectEqualStrings("shell field \"command\" must be a string", result.failure);
 }
 
 test "a content filter block after a kept failed turn keeps end_turn" {
@@ -9299,25 +9291,6 @@ test "ACP finalization maps each turn ending to its stop reason" {
             );
         }
     }
-}
-
-test "ACP deps reject malformed native web_search calls" {
-    const alloc = std.testing.allocator;
-    var arena_state = std.heap.ArenaAllocator.init(alloc);
-    defer arena_state.deinit();
-    const arena = arena_state.allocator();
-    var state = try initTestAcpState(alloc, "/tmp/workspace", .ask);
-    defer state.deinit();
-    var ctx = AcpContext{ .alloc = alloc, .state = &state, .session_id = "session_1" };
-
-    const deps = agentRuntimeDeps(&ctx);
-    const validate = deps.validate_tool_call_texts orelse return error.TestExpectedEqual;
-    const result = (try validate(deps.ctx, arena, .{
-        .id = "search",
-        .name = "web_search",
-        .arguments_json = "{\"query\":\"x\"}",
-    })).result;
-    try std.testing.expectEqualStrings("web_search field \"query\" must contain at least two characters", result.failure);
 }
 
 const web_search_runtime_mod = @import("../core/tooling/web_search_runtime.zig");
