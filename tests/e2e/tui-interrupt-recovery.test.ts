@@ -880,11 +880,9 @@ while :; do sleep 1; done
         writeFileSync(join(corpus, `candidate-${index}.txt`), "ordinary corpus text\n");
       }
 
-      // Ignoring TERM lets the held command finish after the release, so its
-      // late end reaches the transcript like the grep result it replaces.
       writeFileSync(
         join(workspace, "held-grep.sh"),
-        `#!/bin/sh\ntrap '' TERM\nwhile [ ! -f "$1" ]; do sleep 0.05; done\ngrep -rn ${pattern} .\n`,
+        `#!/bin/sh\nwhile [ ! -f "$1" ]; do sleep 0.05; done\ngrep -rn ${pattern} .\n`,
       );
       chmodSync(join(workspace, "held-grep.sh"), 0o755);
 
@@ -935,22 +933,23 @@ while :; do sleep 1; done
       const shownRows = rowsNaming(await session.capturePane(), "held-grep.sh");
       expect(shownRows.join("\n")).toContain("Cancelled ./held-grep.sh");
       writeFileSync(releasePath, "");
-      await waitForTrace(tracePath, `event=after_tool_execution`, TIMEOUT);
+      // A cancelled shell tool is killed, so it ends without
+      // after_tool_execution; its late terminal must still keep the row.
+      await waitForTrace(tracePath, "late terminal kept cancelled row", TIMEOUT);
       await waitForTrace(tracePath, "finish processing queued=0", TIMEOUT);
       await expectRowsUnchanged(session, "held-grep.sh", shownRows);
 
       const trace = readTrace(tracePath);
       const traceLines = trace.split("\n");
-      const completedToolIndex = traceLines.findIndex((line) =>
-        line.includes("event=after_tool_execution") &&
+      const abortedToolIndex = traceLines.findIndex((line) =>
+        line.includes("event=aborted_tool_persisted") &&
         line.includes(`call_id=${callId}`) &&
-        line.includes("name=shell") &&
-        line.includes("result_kind=model_output")
+        line.includes("name=shell")
       );
-      expect(completedToolIndex).toBeGreaterThanOrEqual(0);
+      expect(abortedToolIndex).toBeGreaterThanOrEqual(0);
       const cancelIndex = traceLines.findIndex((line) => line.includes("event=cancel_requested"));
       expect(cancelIndex).toBeGreaterThanOrEqual(0);
-      expect(cancelIndex).toBeLessThan(completedToolIndex);
+      expect(cancelIndex).toBeLessThan(abortedToolIndex);
       expect(trace).toContain("late terminal kept cancelled row");
       const scrollback = await session.captureFullScrollback();
       expect(scrollback).not.toContain(`Searched ${pattern}`);

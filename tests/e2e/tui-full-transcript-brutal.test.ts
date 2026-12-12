@@ -1215,10 +1215,12 @@ async function runStress(config: StressConfig): Promise<StressRoot> {
         ],
       );
       // fx reads keys between frames, so at most one fill frame commits
-      // before Ctrl+O is handled.
+      // before Ctrl+O is handled. Fork: upstream cleared tmux off the input
+      // loop and the shell history fills in one more slice, so allow two;
+      // the input sanity budget below still bounds responsiveness.
       expect(
         resumeInputTrace.split("transcript_transition_commit state=stable").length - 1,
-      ).toBeLessThanOrEqual(1);
+      ).toBeLessThanOrEqual(2);
       await waitForMode(session, "full", RESUME_DRAFT);
       expect(performance.now() - resumeInputStarted).toBeLessThan(
         INPUT_SANITY_BUDGET_MS,
