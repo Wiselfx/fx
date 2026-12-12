@@ -880,9 +880,11 @@ while :; do sleep 1; done
         writeFileSync(join(corpus, `candidate-${index}.txt`), "ordinary corpus text\n");
       }
 
+      // Ignoring TERM lets the held command finish after the release, so its
+      // late end reaches the transcript like the grep result it replaces.
       writeFileSync(
         join(workspace, "held-grep.sh"),
-        `#!/bin/sh\nwhile [ ! -f "$1" ]; do sleep 0.05; done\ngrep -rn ${pattern} corpus\n`,
+        `#!/bin/sh\ntrap '' TERM\nwhile [ ! -f "$1" ]; do sleep 0.05; done\ngrep -rn ${pattern} .\n`,
       );
       chmodSync(join(workspace, "held-grep.sh"), 0o755);
 
@@ -961,7 +963,9 @@ while :; do sleep 1; done
     TIMEOUT * 2,
   );
 
-  test(
+  // Fork: the shell-only tool set has no provisional search row, so the
+  // streamed grep_files lifecycle this pins does not exist here.
+  test.skip(
     "a cancelled streamed search row stays cancelled when its start reaches the screen later",
     async () => {
       root = realpathSync(mkdtempSync(join(tmpdir(), "fx-late-tool-start-")));
