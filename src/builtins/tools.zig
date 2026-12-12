@@ -1826,18 +1826,9 @@ test "built-in registry uses executable web_fetch implementation" {
     try std.testing.expect(std.mem.find(u8, body, "UnsupportedScheme") != null);
 }
 
-test "built-in read-only tool set matches plan inspection tools" {
-    const expected_names = [_][]const u8{
-        "read_file",
-        "glob_files",
-        "grep_files",
-    };
-
-    try std.testing.expectEqual(expected_names.len, read_only_tool_names.len);
-    for (expected_names, read_only_tool_names) |expected, name| {
-        try std.testing.expectEqualStrings(expected, name);
-        try std.testing.expect(isReadOnlyToolName(name));
-    }
+test "fork read-only tool set is empty" {
+    try std.testing.expectEqual(@as(usize, 0), read_only_tool_names.len);
+    try std.testing.expect(!isReadOnlyToolName("read_file"));
     try std.testing.expect(!isReadOnlyToolName("write_file"));
     try std.testing.expect(!isReadOnlyToolName("run_command"));
 }

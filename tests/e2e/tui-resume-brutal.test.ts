@@ -197,11 +197,12 @@ function historyBatch(batch: number, config: Config): Response {
     events.push({
       type: "tool-call",
       toolCallId: `resume-tool-${batch}-${tool}`,
-      toolName: "read_file",
+      toolName: "shell",
       input: {
-        path: "resume-tool-payload.txt",
-        line_start: (tool * 73) % 600,
-        line_count: 200,
+        action: "run",
+        command: `sed -n '${
+          ((tool * 73) % 600) + 1
+        },${((tool * 73) % 600) + 200}p' resume-tool-payload.txt`,
       },
     });
   }

@@ -495,7 +495,8 @@ describe("generic permission typed errors", () => {
     TIMEOUT,
   );
 
-  describe("FXC-2262: subagent shell run, interact, and stop obey mixed terminal and bash rules in ask and auto modes", () => {
+  // Fork: the subagent tool is not advertised, so a subagent child cannot start.
+  describe.skip("FXC-2262: subagent shell run, interact, and stop obey mixed terminal and bash rules in ask and auto modes", () => {
     function toolResultText(body: string, callId: string): string | null {
       const parsed = JSON.parse(body) as {
         prompt?: Array<{ content?: unknown }>;

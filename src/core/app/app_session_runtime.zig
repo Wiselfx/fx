@@ -8871,11 +8871,11 @@ const TestApp = struct {
     }
 
     fn toolRegistry(_: *const TestApp, _: anytype) tool_dispatch.Registry {
-        return builtin_tools.advertisement_set.registry;
+        return builtin_tools.registry;
     }
 
     fn historicalToolActivityKind(_: *TestApp, _: anytype, call: types.ToolCall) types.ToolActivityKind {
-        return tool_dispatch.toolActivityKindForCall(builtin_tools.advertisement_set.registry, call);
+        return tool_dispatch.toolActivityKindForCall(builtin_tools.registry, call);
     }
 
     pub fn snapshotMcpToolNames(self: *TestApp, alloc: Allocator) ![][]u8 {
@@ -16178,10 +16178,10 @@ const Eb03SwitchApp = struct {
         return arena.dupe(u8, call.name);
     }
     fn toolRegistry(_: *const Eb03SwitchApp, _: anytype) tool_dispatch.Registry {
-        return builtin_tools.advertisement_set.registry;
+        return builtin_tools.registry;
     }
     fn historicalToolActivityKind(_: *Eb03SwitchApp, _: anytype, call: types.ToolCall) types.ToolActivityKind {
-        return tool_dispatch.toolActivityKindForCall(builtin_tools.advertisement_set.registry, call);
+        return tool_dispatch.toolActivityKindForCall(builtin_tools.registry, call);
     }
 };
 
@@ -18270,10 +18270,10 @@ const SwitchSaveNoticeApp = struct {
         return arena.dupe(u8, call.name);
     }
     fn toolRegistry(_: *const SwitchSaveNoticeApp, _: anytype) tool_dispatch.Registry {
-        return builtin_tools.advertisement_set.registry;
+        return builtin_tools.registry;
     }
     fn historicalToolActivityKind(_: *SwitchSaveNoticeApp, _: anytype, call: types.ToolCall) types.ToolActivityKind {
-        return tool_dispatch.toolActivityKindForCall(builtin_tools.advertisement_set.registry, call);
+        return tool_dispatch.toolActivityKindForCall(builtin_tools.registry, call);
     }
 };
 

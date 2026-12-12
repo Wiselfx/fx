@@ -2753,9 +2753,9 @@ describe.skipIf(!tmuxAvailable())("config persistence", () => {
         );
 
         const gateway = startFakeGateway([
-          fakeGatewayToolCall("restored-root-read", "read_file", {
-            path: join(source, "fixture.txt"),
-            line_count: 10,
+          fakeGatewayToolCall("restored-root-read", "shell", {
+            action: "run",
+            command: `cat ${JSON.stringify(join(source, "fixture.txt"))}`,
           }),
           fakeGatewayFinalText("RESTORED_CANONICAL_ROOT_COMPLETE"),
         ]);

@@ -2418,7 +2418,7 @@ const App = struct {
         agent: *agents.Agent,
         call: types.ToolCall,
     ) types.ToolActivityKind {
-        return tool_dispatch.toolActivityKindForCall(self.toolRegistry(agent), call);
+        return tool_dispatch.toolActivityKindForCall(builtin_tools.registry, call);
     }
 
     pub fn commitStartupResumeReplayAnchor(self: *App) !void {
@@ -6366,8 +6366,8 @@ test "native app preserves the built-in tool set without workspace metadata" {
     try std.testing.expect(app.workspaceHostInfo() == null);
 
     const registry = app.toolRegistry(app.screenAgent());
-    try std.testing.expect(registry.tools.ptr == builtin_tools.registry.tools.ptr);
-    try std.testing.expectEqual(builtin_tools.registry.tools.len, registry.tools.len);
+    try std.testing.expect(registry.tools.ptr == builtin_tools.advertisement_set.registry.tools.ptr);
+    try std.testing.expectEqual(builtin_tools.advertisement_set.registry.tools.len, registry.tools.len);
 
     const advertised = app.toolAdvertisementSet(app.screenAgent());
     try std.testing.expect(advertised.order.ptr == builtin_tools.advertisement_set.order.ptr);

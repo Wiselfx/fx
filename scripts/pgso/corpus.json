@@ -48,7 +48,22 @@
     "ultrafast-fake-gateway.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
     "runner.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
     "mcp-shared.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
-    "google-sign-in.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply."
+    "google-sign-in.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "mcp-http.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "mcp-auth.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "auto-mode-reliability.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "mcp-verbs.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "tui-hooks.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "tui-transcript-window.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "compaction-policy.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "tui-composer-edit-contracts.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "tui-permissions-panel.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "tui-control-dir.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "poisoned-repository.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "tui-resume-open.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "tui-slash-menu.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "google-provider.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply.",
+    "agent-profile-escalation.test.ts": "Fork defaults: shell-only tool set and fork system prompt. Upstream expectations for the full built-in tool set and prompt do not apply."
   },
   "defaults": {
     "cwd": "tests/e2e",
@@ -193,17 +208,6 @@
       "test_file": "session-title.test.ts"
     },
     {
-      "name": "e2e-mcp-http",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./mcp-http.test.ts"
-      ],
-      "test_file": "mcp-http.test.ts"
-    },
-    {
       "name": "e2e-mcp-legacy-remote",
       "argv": [
         "bun",
@@ -213,18 +217,6 @@
         "./mcp-legacy-remote.test.ts"
       ],
       "test_file": "mcp-legacy-remote.test.ts"
-    },
-    {
-      "name": "e2e-mcp-auth",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./mcp-auth.test.ts"
-      ],
-      "test_file": "mcp-auth.test.ts",
-      "allow_keychain": true
     },
     {
       "name": "e2e-tui-startup",
@@ -340,17 +332,6 @@
       "requires_tmux": false
     },
     {
-      "name": "verify-auto-mode-reliability",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./auto-mode-reliability.test.ts"
-      ],
-      "test_file": "auto-mode-reliability.test.ts"
-    },
-    {
       "name": "verify-review-model-override",
       "argv": [
         "bun",
@@ -387,17 +368,6 @@
       "allow_keychain": true
     },
     {
-      "name": "verify-mcp-verbs",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./mcp-verbs.test.ts"
-      ],
-      "test_file": "mcp-verbs.test.ts"
-    },
-    {
       "name": "verify-hooks-cli",
       "argv": [
         "bun",
@@ -410,40 +380,6 @@
       "requires_tmux": false
     },
     {
-      "name": "verify-tui-hooks",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./tui-hooks.test.ts"
-      ],
-      "test_file": "tui-hooks.test.ts"
-    },
-    {
-      "name": "verify-tui-transcript-window",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./tui-transcript-window.test.ts"
-      ],
-      "test_file": "tui-transcript-window.test.ts"
-    },
-    {
-      "name": "verify-compaction-policy",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./compaction-policy.test.ts"
-      ],
-      "test_file": "compaction-policy.test.ts",
-      "requires_tmux": false
-    },
-    {
       "name": "verify-provider-compaction",
       "argv": [
         "bun",
@@ -453,28 +389,6 @@
         "./provider-compaction.test.ts"
       ],
       "test_file": "provider-compaction.test.ts"
-    },
-    {
-      "name": "verify-tui-composer-edit-contracts",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./tui-composer-edit-contracts.test.ts"
-      ],
-      "test_file": "tui-composer-edit-contracts.test.ts"
-    },
-    {
-      "name": "verify-tui-permissions-panel",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./tui-permissions-panel.test.ts"
-      ],
-      "test_file": "tui-permissions-panel.test.ts"
     },
     {
       "name": "verify-tui-effort-menu",
@@ -497,28 +411,6 @@
         "./tui-usage.test.ts"
       ],
       "test_file": "tui-usage.test.ts"
-    },
-    {
-      "name": "verify-tui-control-dir",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./tui-control-dir.test.ts"
-      ],
-      "test_file": "tui-control-dir.test.ts"
-    },
-    {
-      "name": "verify-poisoned-repository",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./poisoned-repository.test.ts"
-      ],
-      "test_file": "poisoned-repository.test.ts"
     },
     {
       "name": "verify-tui-input-line-delete",
@@ -563,17 +455,6 @@
         "./tui-render-replay.test.ts"
       ],
       "test_file": "tui-render-replay.test.ts"
-    },
-    {
-      "name": "verify-tui-resume-open",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./tui-resume-open.test.ts"
-      ],
-      "test_file": "tui-resume-open.test.ts"
     },
     {
       "name": "verify-tui-resume-history-fill",
@@ -640,17 +521,6 @@
         "./tui-slash-extra.test.ts"
       ],
       "test_file": "tui-slash-extra.test.ts"
-    },
-    {
-      "name": "verify-tui-slash-menu",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./tui-slash-menu.test.ts"
-      ],
-      "test_file": "tui-slash-menu.test.ts"
     },
     {
       "name": "verify-tui-status-session",
@@ -742,30 +612,6 @@
         "./sandbox-provider.test.ts"
       ],
       "test_file": "sandbox-provider.test.ts",
-      "requires_tmux": false
-    },
-    {
-      "name": "verify-google-provider",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./google-provider.test.ts"
-      ],
-      "test_file": "google-provider.test.ts",
-      "requires_tmux": false
-    },
-    {
-      "name": "verify-agent-profile-escalation",
-      "argv": [
-        "bun",
-        "test",
-        "--max-concurrency",
-        "1",
-        "./agent-profile-escalation.test.ts"
-      ],
-      "test_file": "agent-profile-escalation.test.ts",
       "requires_tmux": false
     },
     {

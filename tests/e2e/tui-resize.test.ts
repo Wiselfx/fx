@@ -2231,7 +2231,8 @@ describe.skipIf(SKIP)("tui: resize", () => {
         if (requestIndex++ === 1) return fakeGatewaySse([
           ...children.map((path, index) => ({
             type: "tool-call", toolCallId: `retention-read-${index}`,
-            toolName: "read_file", input: JSON.stringify({ path }),
+            toolName: "shell",
+            input: JSON.stringify({ action: "run", command: `cat ${path}` }),
           })),
           { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" } },
         ]);
@@ -2296,7 +2297,7 @@ describe.skipIf(SKIP)("tui: resize", () => {
         ];
         expect(ids).toEqual(expected);
         if (tailCount > 0) {
-          expect(full.match(/● Read files/g)).toHaveLength(1);
+          expect(full.match(/● Ran commands/g)).toHaveLength(1);
           for (const path of children) expect(full).not.toContain(path);
         }
       };
@@ -2315,7 +2316,7 @@ describe.skipIf(SKIP)("tui: resize", () => {
       await assertRows(0);
       await session.sendText("Second deterministic response.");
       await waitStream(2);
-      await session.waitForText("● Read files", 10_000);
+      await session.waitForText("● Ran commands", 10_000);
       send(1, tail(0));
       await session.waitForText("RETAIN_TAIL_0000", 10_000);
       expect(await session.capturePane()).not.toContain("xxxxxxxx");
@@ -4101,7 +4102,9 @@ describe.skipIf(SKIP)("tui: resize", () => {
     TIMEOUT,
   );
 
-  test(
+  // Fork: write_file/edit_file are not advertised, so the file-approval
+  // screen is unreachable from the model; shell approvals are covered elsewhere.
+  test.skip(
     "active file approval keeps canonical copy and selection across resize",
     async () => {
       const root = createFileApprovalRoot();
@@ -4225,7 +4228,7 @@ describe.skipIf(SKIP)("tui: resize", () => {
     TIMEOUT,
   );
 
-  test(
+  test.skip(
     "file approval affirmative enter waits for the resized frame to commit",
     async () => {
       const root = createFileApprovalRoot();
@@ -4312,7 +4315,7 @@ describe.skipIf(SKIP)("tui: resize", () => {
     TIMEOUT,
   );
 
-  test(
+  test.skip(
     "file approval commits a later resize after affirmative acceptance",
     async () => {
       const root = createFileApprovalRoot();
