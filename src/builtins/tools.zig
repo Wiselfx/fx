@@ -904,11 +904,27 @@ test "the answer for a tool kept only by name writes the name as visible text" {
     try std.testing.expectEqualStrings("Unsupported tool: sh&#x1b;[2J&#x07;&#x00;ell", text);
 }
 
-/// Fork default: the model gets only the shell tool. `registry` keeps every
-/// built-in spec for dispatch, labels, and permissions; `advertisement_set`
-/// is the one seam every surface projects from, so narrowing it is the
-/// whole policy, and upstream tools added later stay excluded until named.
-pub const advertisement_order = [_][]const u8{"shell"};
+pub const advertisement_order = [_][]const u8{
+    "read_file",
+    "glob_files",
+    "grep_files",
+    "edit_file",
+    "write_file",
+    "shell",
+    "monitor",
+    "subagent",
+    "toolbox",
+    "ask_user_question",
+    "web_fetch",
+    "web_search",
+};
+
+/// Fork default: the model gets only the shell tool. `advertisement_set`
+/// below narrows the registry and order to this list; `registry` and
+/// `advertisement_order` keep every built-in spec for dispatch, labels,
+/// permissions, and the schema contract test above. Upstream tools added
+/// later stay excluded until named here.
+pub const shell_only_order = [_][]const u8{"shell"};
 
 pub const read_only_tool_names = [_][]const u8{};
 
@@ -926,7 +942,7 @@ const shell_only_tools = blk: {
 
 pub const advertisement_set = tool_set_contract.ToolSet{
     .registry = .{ .tools = shell_only_tools[0..] },
-    .order = advertisement_order[0..],
+    .order = shell_only_order[0..],
     .read_only_tool_names = read_only_tool_names[0..],
 };
 

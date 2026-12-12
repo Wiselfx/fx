@@ -375,7 +375,7 @@ fn largeReadArguments(alloc: Allocator) ![]u8 {
 
 test "a started command's row reads the call's own command, and a call that acts on a session names the session" {
     const alloc = std.testing.allocator;
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
     const run: ToolCall = .{ .id = "run", .name = "shell", .arguments_json =
         \\{"action":"run","command":"API_KEY=FAKEVALUE1 python3 /work/rexboard/board.py send 925 \"hi\""}
     };
@@ -465,7 +465,7 @@ test "a call that acts on a live session names the session's command, whatever i
 }
 
 test "a row's line leaves only itself in the caller's arena, not the parse of the call" {
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
     const arguments = try largeReadArguments(std.testing.allocator);
     defer std.testing.allocator.free(arguments);
     const read: ToolCall = .{ .id = "r", .name = "read_file", .arguments_json = arguments };
@@ -2475,7 +2475,7 @@ test "an MCP tool's line names it by its server and name, never its alias" {
         .{ .call = .{ .id = "other", .name = "mcp_lookup", .arguments_json = "{}" }, .line = "Working: mcp_lookup" },
     };
     for (cases) |case| {
-        const line = try formatPlainAction(alloc, .{ .tool_registry = test_builtin_tools.advertisement_set.registry, .call = case.call });
+        const line = try formatPlainAction(alloc, .{ .tool_registry = test_builtin_tools.registry, .call = case.call });
         defer alloc.free(line);
         try std.testing.expectEqualStrings(case.line, line);
     }
@@ -2486,7 +2486,7 @@ test "a name the model sent that fx does not know keeps it as typed" {
     // and no host named it, so it may be no tool fx has: every line keeps
     // the name, never "an MCP tool".
     const alloc = std.testing.allocator;
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
     const call: ToolCall = .{ .id = "unknown", .name = "mcp__x__y", .arguments_json = "{}" };
     const active = try formatPlainAction(alloc, .{ .tool_registry = registry, .call = call });
     defer alloc.free(active);
@@ -2503,7 +2503,7 @@ test "a name the model sent that fx does not know keeps it as typed" {
 
 test "an MCP tool's approval names it in words" {
     const alloc = std.testing.allocator;
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
     const call: ToolCall = .{ .id = "direct", .name = "mcp_fixture_echo", .arguments_json = "{\"text\":\"hello\"}", .mcp_tool = .{ .server = "fixture", .tool = "echo" } };
     const label = try formatPermissionLabel(alloc, registry, call);
     defer alloc.free(label);
@@ -3323,7 +3323,7 @@ fn expectContains(text: []const u8, needle: []const u8) !void {
 
 test "read_tool_result rows use the resolved source and the request kind" {
     const alloc = std.testing.allocator;
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
     const page: ToolCall = .{
         .id = "page",
         .name = "read_tool_result",
@@ -3342,7 +3342,7 @@ test "read_tool_result rows use the resolved source and the request kind" {
 
 test "saved output sources name commands, paths, URLs, and MCP tools" {
     const alloc = std.testing.allocator;
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
     const cases = [_]struct { call: ToolCall, expected: ?[]const u8 }{
         .{ .call = .{ .id = "run", .name = "shell", .arguments_json = "{\"action\":\"run\",\"command\":\"zig build test\"}" }, .expected = "zig build test" },
         .{ .call = .{ .id = "file", .name = "read_file", .arguments_json = "{\"path\":\"src/\\u001b[2Jmain.zig\"}" }, .expected = "src/\\x1b[2Jmain.zig" },
@@ -3379,7 +3379,7 @@ test "batch close rows name every agent in order for active and completed states
 
 test "formatShortSafeTarget abbreviates workspace paths for file tools and keeps outside paths" {
     const alloc = std.testing.allocator;
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
 
     const read_inside = try formatShortSafeTarget(alloc, .{
         .tool_registry = registry,
@@ -3433,7 +3433,7 @@ test "formatShortSafeTarget abbreviates workspace paths for file tools and keeps
 
 test "formatShortSafeTarget pins long UTF-8 clipping, web_search, and subagent targets" {
     const alloc = std.testing.allocator;
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
 
     // Place a 3-byte UTF-8 character across byte 117 (120 - "..." = 117) so
     // clipping must fall back before that codepoint rather than splitting it.
@@ -3475,7 +3475,7 @@ test "formatShortSafeTarget pins long UTF-8 clipping, web_search, and subagent t
 
 test "formatShortSafeTarget keeps non-path labels unchanged when equal to workspace root" {
     const alloc = std.testing.allocator;
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
 
     const grep_pattern_root = try formatShortSafeTarget(alloc, .{
         .tool_registry = registry,

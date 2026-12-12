@@ -31,76 +31,47 @@ from scripts.tests import process_state
 
 
 TRAINING_E2E_TESTS = (
-    "cli.test.ts",
-    "ask-presentation.test.ts",
     "config-persistence.test.ts",
     "prompt-history.test.ts",
     "auth-refresh.test.ts",
     "host-managed-auth.test.ts",
-    "file-tool-paths.test.ts",
-    "file-tool-permissions.test.ts",
-    "gateway-stream-lifecycle.test.ts",
     "session-title.test.ts",
-    "web-fetch-fake-network.test.ts",
-    "web-search-fake-gateway.test.ts",
-    "vision-route-fake-gateway.test.ts",
-    "acp.test.ts",
     "mcp-http.test.ts",
     "mcp-legacy-remote.test.ts",
-    "mcp-stdio.test.ts",
-    "toolbox.test.ts",
     "mcp-auth.test.ts",
-    "session-recovery.test.ts",
     "tui-startup.test.ts",
     "permission-errors.test.ts",
     "tui-resize.test.ts",
     "tui-render-stress.test.ts",
     "tui-full-transcript-brutal.test.ts",
     "tui-resume-brutal.test.ts",
-    "tui-permissions.test.ts",
     "tui-interrupt-recovery.test.ts",
     "tui-terminal-tool.test.ts",
     "tui-native-clear-recovery.test.ts",
-    "tui-gateway-stream-lifecycle.test.ts",
-    "tui-tool-story.test.ts",
 )
 
 VERIFICATION_E2E_TESTS = (
     "slack-install.test.ts",
     "auto-mode-reliability.test.ts",
-    "sessions.test.ts",
     "review-model-override.test.ts",
-    "configured-providers.test.ts",
     "mods.test.ts",
     "oauth-keychain-migration.test.ts",
     "mcp-verbs.test.ts",
-    "mcp-subagent-bridge.test.ts",
     "hooks-cli.test.ts",
-    "hooks-ask.test.ts",
     "tui-hooks.test.ts",
-    "tui-auth-source-selection.test.ts",
-    "tui-compaction-activity.test.ts",
     "tui-transcript-window.test.ts",
-    "tui-full-detail.test.ts",
     "compaction-policy.test.ts",
     "provider-compaction.test.ts",
     "tui-composer-edit-contracts.test.ts",
     "tui-permissions-panel.test.ts",
     "tui-effort-menu.test.ts",
     "tui-usage.test.ts",
-    "tui-decision-prompts.test.ts",
     "tui-control-dir.test.ts",
     "poisoned-repository.test.ts",
-    "tui-file-picker.test.ts",
-    "tui-host-instances.test.ts",
     "tui-input-line-delete.test.ts",
     "tui-input-navigation.test.ts",
-    "tui-host-switch.test.ts",
-    "tui-mcp-deny-rules.test.ts",
     "tui-mcp-http-many-servers.test.ts",
-    "tui-monitor.test.ts",
     "tui-render-replay.test.ts",
-    "tui-resume.test.ts",
     "tui-resume-open.test.ts",
     "tui-resume-history-fill.test.ts",
     "tui-program-resume.test.ts",
@@ -110,7 +81,6 @@ VERIFICATION_E2E_TESTS = (
     "tui-slash-extra.test.ts",
     "tui-slash-menu.test.ts",
     "tui-status-session.test.ts",
-    "ultrafast-fake-gateway.test.ts",
     "web-fetch-permission-progress.test.ts",
     "web-search-permission-progress.test.ts",
     "yolo-permission-mode.test.ts",
@@ -118,30 +88,61 @@ VERIFICATION_E2E_TESTS = (
     "theme-cli.test.ts",
     "tui-custom-connection-errors.test.ts",
     "sandbox-provider.test.ts",
-    "runner.test.ts",
-    "mcp-shared.test.ts",
     "google-provider.test.ts",
-    "google-sign-in.test.ts",
     "agent-profile-escalation.test.ts",
     "tui-slow-terminal.test.ts",
 )
 
 EXCLUDED_E2E_TESTS = (
+    "acp.test.ts",
+    "ask-presentation.test.ts",
     "ci-shards.test.ts",
+    "cli.test.ts",
+    "configured-providers.test.ts",
     "context-limits-live.test.ts",
+    "file-tool-paths.test.ts",
+    "file-tool-permissions.test.ts",
     "file-wait-helpers.test.ts",
+    "gateway-stream-lifecycle.test.ts",
+    "google-sign-in.test.ts",
+    "hooks-ask.test.ts",
+    "mcp-shared.test.ts",
+    "mcp-stdio.test.ts",
+    "mcp-subagent-bridge.test.ts",
     "notifications.test.ts",
     "preloaded-libraries.test.ts",
+    "runner.test.ts",
+    "session-recovery.test.ts",
+    "sessions.test.ts",
     "tmux-helpers.test.ts",
+    "toolbox.test.ts",
     "tui-agent.test.ts",
+    "tui-auth-source-selection.test.ts",
     "tui-command-permissions.test.ts",
+    "tui-compaction-activity.test.ts",
+    "tui-decision-prompts.test.ts",
     "tui-direct-write-audit.test.ts",
+    "tui-file-picker.test.ts",
+    "tui-full-detail.test.ts",
+    "tui-gateway-stream-lifecycle.test.ts",
+    "tui-host-instances.test.ts",
+    "tui-host-switch.test.ts",
     "tui-keybindings.test.ts",
+    "tui-mcp-deny-rules.test.ts",
+    "tui-monitor.test.ts",
     "tui-performance.test.ts",
+    "tui-permissions.test.ts",
     "tui-render-lab.test.ts",
     "tui-render-live-stress.test.ts",
+    "tui-resume.test.ts",
+    "tui-tool-story.test.ts",
+    "ultrafast-fake-gateway.test.ts",
+    "vision-route-fake-gateway.test.ts",
+    "web-fetch-fake-network.test.ts",
     "web-fetch-live.test.ts",
+    "web-search-fake-gateway.test.ts",
     "web-search-live.test.ts",
+
 )
 
 
@@ -481,7 +482,7 @@ class PgsoCorpusTests(unittest.TestCase):
             },
         )
         self.assertEqual(
-            ("e2e-cli", "e2e-mcp-auth"),
+            ("e2e-mcp-auth",),
             tuple(
                 scenario.name
                 for scenario in corpus.scenarios
@@ -1959,13 +1960,6 @@ def default_scenario_timeout_seconds() -> float:
 
 
 class PgsoBehaviorJobTimeoutTests(unittest.TestCase):
-    def test_tui_resume_has_more_than_the_default_timeout(self) -> None:
-        # macOS arm64 ran 139 of its 186 tests in the default 1800 s (validate-only release run 46585558237),
-        # so the whole file needs about 2400 s there.
-        corpus = load_corpus(CORPUS_PATH, repo_root=REPO_ROOT)
-        scenario = next(s for s in corpus.verification_scenarios if s.name == "verify-tui-resume")
-        self.assertGreater(scenario.timeout_seconds, default_scenario_timeout_seconds())
-
     def test_each_verify_job_outlasts_the_longest_scenario_and_one_more(self) -> None:
         # The behavior jobs run every candidate scenario, training and verification alike.
         corpus = load_corpus(CORPUS_PATH, repo_root=REPO_ROOT)

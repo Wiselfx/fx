@@ -921,11 +921,11 @@ test "a call's kind is read from its arguments" {
     for (0..32 * 1024 / "a line\\n".len) |_| try arguments.writer.writeAll("a line\\n");
     try arguments.writer.writeAll("\"}");
     const read: ToolCall = .{ .id = "r", .name = "read_file", .arguments_json = arguments.written() };
-    try std.testing.expectEqual(types.ToolActivityKind.read, activityKindForCall(test_builtin_tools.advertisement_set.registry, read));
+    try std.testing.expectEqual(types.ToolActivityKind.read, activityKindForCall(test_builtin_tools.registry, read));
 }
 
 test "a toolbox run of a built-in tool does what that tool does" {
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
     const cases = [_]struct { arguments: []const u8, kind: types.ToolActivityKind }{
         .{ .arguments = "{\"run\":\"ask_user_question\",\"arguments\":{\"questions\":[]}}", .kind = .ask },
         .{ .arguments = "{\"run\":\"ask_user_question\",\"arguments\":\"{\\\"questions\\\":[]}\"}", .kind = .ask },
@@ -1218,7 +1218,7 @@ test "read_tool_result rows name the earlier call whose output they read" {
     var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer arena_state.deinit();
     const arena = arena_state.allocator();
-    const registry = test_builtin_tools.advertisement_set.registry;
+    const registry = test_builtin_tools.registry;
     const replay = "fx-command-replay-0123.bin";
     const earlier_turn = [_]types.ChatMessage{
         .{ .role = .assistant, .tool_calls = &.{.{

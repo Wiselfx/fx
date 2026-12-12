@@ -133,8 +133,10 @@ test "browser workspace supplies its private timeout without widening public inp
 
 test "tool set selection preserves native and gates the browser projection" {
     const native = selectToolSet(true, false);
-    try std.testing.expectEqual(builtin_tools.registry.tools.len, native.registry.tools.len);
-    try std.testing.expect(native.registry.lookup("shell") == builtin_tools.registry.lookup("shell"));
+    try std.testing.expectEqual(@as(usize, 1), native.registry.tools.len);
+    try std.testing.expectEqual(@as(usize, 1), native.order.len);
+    try std.testing.expectEqualStrings("shell", native.order[0]);
+    try std.testing.expect(native.registry.lookup("shell") != null);
 
     const absent = selectToolSet(false, false);
     try std.testing.expectEqual(@as(usize, 0), absent.registry.tools.len);

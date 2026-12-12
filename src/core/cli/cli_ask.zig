@@ -13827,7 +13827,7 @@ test "runWithDeps stops on OutputWriteFailed without a second write try in flush
 
 test "formatStreamStartTarget resolves symlinked workspace paths and keeps outside or unresolvable paths full" {
     const alloc = std.testing.allocator;
-    const registry = builtin_tools.advertisement_set.registry;
+    const registry = builtin_tools.registry;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
@@ -13918,7 +13918,7 @@ test "formatStreamStartTarget resolves symlinked workspace paths and keeps outsi
 
 test "formatStreamStartTarget abbreviates nested new files under symlinked workspace" {
     const alloc = std.testing.allocator;
-    const registry = builtin_tools.advertisement_set.registry;
+    const registry = builtin_tools.registry;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
 
