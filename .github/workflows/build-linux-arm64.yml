@@ -1,0 +1,33 @@
+name: Build Linux arm64 (fork)
+
+# Fork-only plain ReleaseFast build (no PGSO training or qualification).
+# Dispatch manually and download the fx-linux-arm64 artifact.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build fx (linux-arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+      - name: Setup Zig
+        uses: ./.github/actions/setup-zig
+        with:
+          version: "0.17.1"
+          cache-key: fork-build-aarch64
+      - name: Build (ReleaseFast)
+        run: zig build -Doptimize=ReleaseFast -Dtarget=aarch64-linux
+      - name: Smoke test
+        run: ./zig-out/bin/fx --version
+      - name: Upload binary
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: fx-linux-arm64-${{ github.sha }}
+          path: zig-out/bin/fx
+          retention-days: 7
