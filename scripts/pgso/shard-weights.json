@@ -33,6 +33,7 @@
     "e2e-tui-startup": 112,
     "e2e-tui-terminal-tool": 82,
     "verify-doctor": 45,
+    "verify-gateway-endpoint": 6,
     "verify-hooks-cli": 2,
     "verify-mods": 311,
     "verify-oauth-keychain-migration": 3,

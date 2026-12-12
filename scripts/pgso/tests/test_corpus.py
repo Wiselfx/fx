@@ -76,6 +76,7 @@ VERIFICATION_E2E_TESTS = (
     "tui-custom-connection-errors.test.ts",
     "sandbox-provider.test.ts",
     "tui-slow-terminal.test.ts",
+    "gateway-endpoint.test.ts",
 )
 
 EXCLUDED_E2E_TESTS = (
@@ -109,6 +110,7 @@ EXCLUDED_E2E_TESTS = (
     "sessions.test.ts",
     "tmux-helpers.test.ts",
     "toolbox.test.ts",
+    "trace-report.test.ts",
     "tui-agent.test.ts",
     "tui-auth-source-selection.test.ts",
     "tui-command-permissions.test.ts",
