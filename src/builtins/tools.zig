@@ -904,26 +904,13 @@ test "the answer for a tool kept only by name writes the name as visible text" {
     try std.testing.expectEqualStrings("Unsupported tool: sh&#x1b;[2J&#x07;&#x00;ell", text);
 }
 
-pub const advertisement_order = [_][]const u8{
-    "read_file",
-    "glob_files",
-    "grep_files",
-    "edit_file",
-    "write_file",
-    "shell",
-    "monitor",
-    "subagent",
-    "toolbox",
-    "ask_user_question",
-    "web_fetch",
-    "web_search",
-};
+/// Fork default: the model gets only the shell tool. `registry` keeps every
+/// built-in spec for dispatch, labels, and permissions; `advertisement_set`
+/// is the one seam every surface projects from, so narrowing it is the
+/// whole policy, and upstream tools added later stay excluded until named.
+pub const advertisement_order = [_][]const u8{"shell"};
 
-pub const read_only_tool_names = [_][]const u8{
-    "read_file",
-    "glob_files",
-    "grep_files",
-};
+pub const read_only_tool_names = [_][]const u8{};
 
 pub fn isReadOnlyToolName(name: []const u8) bool {
     for (read_only_tool_names) |tool_name| {
@@ -932,8 +919,13 @@ pub fn isReadOnlyToolName(name: []const u8) bool {
     return false;
 }
 
+const shell_only_tools = blk: {
+    var tools: [1]tool_dispatch.Tool = .{if (build_options.builtin_tools) shell else nameOnly(shell)};
+    break :blk tools;
+};
+
 pub const advertisement_set = tool_set_contract.ToolSet{
-    .registry = registry,
+    .registry = .{ .tools = shell_only_tools[0..] },
     .order = advertisement_order[0..],
     .read_only_tool_names = read_only_tool_names[0..],
 };
