@@ -2422,8 +2422,8 @@ const App = struct {
     }
 
     pub fn historicalToolActivityKind(
-        self: *App,
-        agent: *agents.Agent,
+        _: *App,
+        _: *agents.Agent,
         call: types.ToolCall,
     ) types.ToolActivityKind {
         return tool_dispatch.toolActivityKindForCall(builtin_tools.registry, call);
