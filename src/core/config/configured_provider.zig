@@ -328,7 +328,7 @@ pub fn failure_advice(err: anyerror) ?[]const u8 {
         error.InvalidObject => "this must be a JSON object",
         error.InvalidProtocol => "the protocol is openai-chat-completions, openai-responses, or anthropic-messages",
         error.InvalidBaseUrl => "base_url is an http or https URL with no user, query, or fragment",
-        error.InsecureBaseUrl => "base_url uses https, or http only for localhost, 127.0.0.1, or [::1]",
+        error.InsecureBaseUrl => "base_url uses https, or http only for localhost, 127.0.0.1, [::1], host.docker.internal, gateway.docker.internal, or host.containers.internal",
         error.InvalidAuth => "auth is {\"type\": \"none\"}, {\"type\": \"bearer\", \"env\": \"VARIABLE\"}, or {\"type\": \"command\", \"command\": [\"program\", \"argument\"]} where program is a bare name or an absolute path",
         error.InvalidEnvironmentName => "a variable's name uses letters, digits, and _, and does not start with a digit",
         error.InvalidProviderId => "a connection's name starts with a letter and uses letters, digits, _, and -",
@@ -915,7 +915,9 @@ fn validate_url(url: []const u8) ParseError![]const u8 {
     }
     if (!std.ascii.eqlIgnoreCase(uri.scheme, "https")) {
         if (!std.ascii.eqlIgnoreCase(uri.scheme, "http")) return error.InsecureBaseUrl;
-        if (!std.mem.eql(u8, host, "127.0.0.1") and !std.mem.eql(u8, host, "[::1]") and !std.ascii.eqlIgnoreCase(host, "localhost")) return error.InsecureBaseUrl;
+        // Container host-gateway names (Docker/Podman) name the machine fx
+        // runs on, like loopback: a model server there is local, not remote.
+        if (!std.mem.eql(u8, host, "127.0.0.1") and !std.mem.eql(u8, host, "[::1]") and !std.ascii.eqlIgnoreCase(host, "localhost") and !std.ascii.eqlIgnoreCase(host, "host.docker.internal") and !std.ascii.eqlIgnoreCase(host, "gateway.docker.internal") and !std.ascii.eqlIgnoreCase(host, "host.containers.internal")) return error.InsecureBaseUrl;
     }
     // Preserve encoded path bytes but reject malformed escapes and encoded
     // controls so later HTTP construction cannot reinterpret unsafe bytes.
@@ -999,6 +1001,10 @@ test "configured provider URL policy and prefix normalization" {
         .{ "https://example.com/api/v1/", "https://example.com/api/v1" },
         .{ "https://example.com/a//b/%2f/", "https://example.com/a//b/%2f" },
         .{ "http://localhost", "http://localhost" },
+        .{ "http://host.docker.internal:9931/v1", "http://host.docker.internal:9931/v1" },
+        .{ "http://gateway.docker.internal:9931/v1", "http://gateway.docker.internal:9931/v1" },
+        .{ "http://host.containers.internal:9931/v1", "http://host.containers.internal:9931/v1" },
+        .{ "http://HOST.DOCKER.INTERNAL:9931/v1", "http://HOST.DOCKER.INTERNAL:9931/v1" },
         .{ "http://127.0.0.1:80/v1", "http://127.0.0.1:80/v1" },
         .{ "http://[::1]:65535/v1", "http://[::1]:65535/v1" },
         .{ "HTTPS://Example.com/API/V1", "HTTPS://Example.com/API/V1" },
@@ -1013,7 +1019,7 @@ test "configured provider URL policy and prefix normalization" {
         "https://bad_host",
     };
     for (invalid) |url| try std.testing.expectError(error.InvalidBaseUrl, validate_url(url));
-    const insecure = [_][]const u8{ "http://example.com", "ftp://example.com", "http://127.0.0.2", "http://127.1", "http://2130706433", "http://localhost.evil", "http://[::ffff:127.0.0.1]", "http://[0:0:0:0:0:0:0:1]" };
+    const insecure = [_][]const u8{ "http://example.com", "ftp://example.com", "http://127.0.0.2", "http://127.1", "http://2130706433", "http://localhost.evil", "http://docker.internal", "http://host.docker.internal.evil.com", "http://not-host.docker.internal", "http://[::ffff:127.0.0.1]", "http://[0:0:0:0:0:0:0:1]" };
     for (insecure) |url| try std.testing.expectError(error.InsecureBaseUrl, validate_url(url));
 }
 
