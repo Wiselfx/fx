@@ -34,87 +34,9 @@ const shell_resolver = @import("../core/terminal/shell_resolver.zig");
 
 const gateway_system_prompt = @embedFile("system_prompt.md");
 
-const terminal_identity = "You are fx, a local coding CLI assistant with tool access.";
-const embedded_identity = "You are fx, a coding agent with tool access. A client application hosts this conversation and displays your replies; do not describe yourself as running in a terminal.";
-const terminal_rendering = "Write responses in GitHub-flavored Markdown, which fx renders in the terminal.";
-const embedded_rendering = "Write responses in GitHub-flavored Markdown, which the client application renders.";
-const terminal_table_emphasis = "Use bold sparingly, and never inside tables, since fx already bolds table headers.";
-const embedded_table_emphasis = "Use bold sparingly.";
-
-const PromptReplacement = struct {
-    start: usize,
-    old_len: usize,
-    replacement: []const u8,
-};
-
-fn findOnce(comptime haystack: []const u8, comptime needle: []const u8) usize {
-    const index = std.mem.find(u8, haystack, needle) orelse
-        @compileError("system prompt no longer contains: " ++ needle);
-    if (std.mem.find(u8, haystack[index + needle.len ..], needle) != null) {
-        @compileError("system prompt repeats: " ++ needle);
-    }
-    return index;
-}
-
-const embedded_prompt_patches = blk: {
-    @setEvalBranchQuota(4_000_000);
-    const p0 = PromptReplacement{
-        .start = findOnce(gateway_system_prompt, terminal_identity),
-        .old_len = terminal_identity.len,
-        .replacement = embedded_identity,
-    };
-    const p1 = PromptReplacement{
-        .start = findOnce(gateway_system_prompt, terminal_rendering),
-        .old_len = terminal_rendering.len,
-        .replacement = embedded_rendering,
-    };
-    const p2 = PromptReplacement{
-        .start = findOnce(gateway_system_prompt, terminal_table_emphasis),
-        .old_len = terminal_table_emphasis.len,
-        .replacement = embedded_table_emphasis,
-    };
-    if (!(p0.start + p0.old_len <= p1.start and p1.start + p1.old_len <= p2.start)) {
-        @compileError("embedded system prompt replacement spans must stay ordered and disjoint");
-    }
-    break :blk [_]PromptReplacement{ p0, p1, p2 };
-};
-
-const embedded_prompt_len: usize = blk: {
-    var len: usize = gateway_system_prompt.len;
-    for (embedded_prompt_patches) |patch| {
-        len = len - patch.old_len + patch.replacement.len;
-    }
-    break :blk len;
-};
-
-var embedded_prompt_mutex: std.Io.Mutex = .init;
-var embedded_prompt_ready: std.atomic.Value(bool) = .init(false);
-var embedded_prompt_buf: [embedded_prompt_len]u8 = undefined;
-
-/// The base prompt for hosts that present fx inside another application
-/// rather than a terminal. Built lazily into `.bss` storage from
-/// `gateway_system_prompt` so the binary ships one copy of the shared text.
+/// Fork: one prompt for every host, so the embedded variant is the base text.
 fn embeddedSystemPrompt() []const u8 {
-    if (embedded_prompt_ready.load(.acquire)) return &embedded_prompt_buf;
-    const io = io_mod.getIo();
-    embedded_prompt_mutex.lockUncancelable(io);
-    defer embedded_prompt_mutex.unlock(io);
-    if (embedded_prompt_ready.load(.monotonic)) return &embedded_prompt_buf;
-
-    var src_pos: usize = 0;
-    var dst_pos: usize = 0;
-    inline for (embedded_prompt_patches) |patch| {
-        const keep = gateway_system_prompt[src_pos..patch.start];
-        @memcpy(embedded_prompt_buf[dst_pos..][0..keep.len], keep);
-        dst_pos += keep.len;
-        @memcpy(embedded_prompt_buf[dst_pos..][0..patch.replacement.len], patch.replacement);
-        dst_pos += patch.replacement.len;
-        src_pos = patch.start + patch.old_len;
-    }
-    const tail = gateway_system_prompt[src_pos..];
-    @memcpy(embedded_prompt_buf[dst_pos..][0..tail.len], tail);
-    embedded_prompt_ready.store(true, .release);
-    return &embedded_prompt_buf;
+    return gateway_system_prompt;
 }
 
 fn modelPromptOverlay(model: []const u8) ?[]const u8 {
@@ -4749,24 +4671,13 @@ test "gateway_system_prompt: static guidance is capability-neutral" {
     try expectDefaultPromptContains("memory or general knowledge");
 }
 
-test "embedded system prompt drops only terminal identity and rendering claims" {
+test "fork embedded system prompt is the base prompt" {
     const embedded_system_prompt = embeddedSystemPrompt();
-    // The only remaining mention is the instruction not to claim a terminal.
-    try std.testing.expectEqual(@as(usize, 1), std.mem.count(u8, embedded_system_prompt, "terminal"));
-    try std.testing.expect(std.mem.find(u8, embedded_system_prompt, terminal_identity) == null);
-    try std.testing.expect(std.mem.find(u8, embedded_system_prompt, terminal_rendering) == null);
-    try std.testing.expect(std.mem.find(u8, embedded_system_prompt, "bolds table headers") == null);
-    try std.testing.expect(std.mem.find(u8, embedded_system_prompt, "A client application hosts this conversation") != null);
-    try std.testing.expect(std.mem.find(u8, embedded_system_prompt, "which the client application renders") != null);
-    // Every other section is shared with the terminal prompt.
-    try std.testing.expect(std.mem.find(u8, embedded_system_prompt, "# Safety") != null);
-    try std.testing.expect(std.mem.find(u8, embedded_system_prompt, "# Tools and verification") != null);
-    try std.testing.expectEqual(
-        std.mem.count(u8, gateway_system_prompt, "\n"),
-        std.mem.count(u8, embedded_system_prompt, "\n"),
-    );
-    try std.testing.expectEqualStrings(embedded_system_prompt, prompt_policy.systemPromptFor(false));
+    try std.testing.expectEqualStrings(gateway_system_prompt, embedded_system_prompt);
     try std.testing.expectEqualStrings(gateway_system_prompt, prompt_policy.systemPromptFor(true));
+    try std.testing.expectEqualStrings(gateway_system_prompt, prompt_policy.systemPromptFor(false));
+    try std.testing.expect(std.mem.startsWith(u8, gateway_system_prompt, "You are an expert frontier coding model"));
+    try std.testing.expect(std.mem.find(u8, gateway_system_prompt, "## recommended tools") != null);
 }
 
 test "model prompt overlay is opt-in and transient guidance stays out of the base prompt" {
