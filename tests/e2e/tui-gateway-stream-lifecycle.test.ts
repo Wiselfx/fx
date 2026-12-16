@@ -3975,15 +3975,18 @@ describe.skipIf(!tmuxAvailable())("TUI gateway stream lifecycle", () => {
         () => queuedGateway.requests.length === 2 && nextStep.started,
         "next model step after tool completion",
       );
+      // The step after the tool keeps Running until its model writes, so the
+      // row does not flip Running, Working, Running between calls.
       const nextStepPane = await waitForScrollback(
         session!,
         (value) =>
-          /• Working \(\d+(?:h\d+m\d+s|m\d+s|s)\) \(↑\d+(?:\.\d)?k? ↓\d+(?:\.\d)?k?\)/.test(
+          /• Running \(\d+(?:h\d+m\d+s|m\d+s|s)\) \(↑\d+(?:\.\d)?k? ↓\d+(?:\.\d)?k?\)/.test(
             value,
           ) && !value.includes(finalSentinel),
-        "working activity during the next admitted model step",
+        "running activity during the next admitted model step",
       );
       expect(nextStepPane).not.toContain(finalSentinel);
+      expect(nextStepPane).not.toMatch(/• Working \(/);
       nextStep.release?.();
       await session!.waitForText(finalSentinel, TIMEOUT);
       expect(queuedGateway.classifierRequests).toHaveLength(0);
@@ -9198,9 +9201,10 @@ describe.skipIf(!tmuxAvailable())("TUI gateway stream lifecycle", () => {
       expect(lastUser(prompts[3]!)).not.toContain("project-rules");
       expect(readFileSync(stderrPath, "utf8")).toBe("");
 
-      // A new process gathers the instructions again. A file an update note
-      // covers that changed while fx was closed comes whole, so the older
-      // note does not contradict the instructions.
+      // A new process sends the instructions the session saved, so the
+      // provider's cached prefix stays (PromptCache.tla closed_edit). A file
+      // that changed while fx was closed rides on the turn's message, whole,
+      // since fx kept only its stamp from the earlier note.
       await session.sendText("/quit");
       expect(await session.waitForSessionEnd(TIMEOUT)).toBe(true);
       session = null;
@@ -9217,7 +9221,8 @@ describe.skipIf(!tmuxAvailable())("TUI gateway stream lifecycle", () => {
       await session.waitForComposer(TIMEOUT);
       await turn("Go on after the resume.", "RULE_UPDATE_DONE_4");
       const resumed = promptOf(ruleGateway.requests[4]!.body);
-      expect(instructions(resumed)).toContain(rootEditWhileClosed);
+      expect(instructions(resumed)).toBe(instructions(prompts[0]!));
+      expect(instructions(resumed)).not.toContain(rootEditWhileClosed);
       const resumedTurn = lastUser(resumed);
       expect(resumedTurn).toContain(`<project-rules from=\\"AGENTS.md\\">`);
       expect(resumedTurn).toContain("The rules below replace the earlier copy from the same file.");
@@ -10393,14 +10398,13 @@ describe.skipIf(!tmuxAvailable())("TUI gateway stream lifecycle", () => {
       await session.sendInterruptEscapePair(TIMEOUT);
       await session.waitForText(cancelled[1], TIMEOUT);
       await session.waitForStableComposer(TIMEOUT);
-      // Each cancelled search keeps its own row, and its notice names it as
-      // the row does: by the file's name and the search, never the handle.
+      // Each cancelled search keeps its own row, named by the file's name and
+      // the search, never the handle, and the one cancel shows one notice.
       const live = compactRows(await session.captureFullScrollback());
       expect(live.filter((row) => row.includes("Cancelled"))).toEqual([
         `├ ${cancelled[0]}`,
         `└ ${cancelled[1]}`,
-        `▪ ${cancelled[0]} · What can fx do differently?`,
-        `▪ ${cancelled[1]} · What can fx do differently?`,
+        "▪ Cancelled · What can fx do differently?",
       ]);
       expect(live.filter((row) => row.includes("result-") || row.includes("/reference-notes.md"))).toEqual([]);
       expect(readFileSync(stderrPath, "utf8")).toBe("");

@@ -874,7 +874,7 @@ test "an image from a folder with its own rules brings them as a note on the tur
     defer alloc.free(image_path);
     const rules_path = try std.Io.Dir.path.join(alloc, &.{ workspace, "assets", "nested", "AGENTS.md" });
     defer alloc.free(rules_path);
-    const block = "<scoped-rules from=\"assets/nested/AGENTS.md\" scope=\"assets/nested\">\nIMAGE_FOLDER_RULE\n</scoped-rules>";
+    const block = "<scoped-rules from=\"assets/nested/AGENTS.md\" scope=\"assets/nested\">\nIMAGE_FOLDER_RULE\n</scoped-rules>\n" ++ builtin_context.repository_rules_note;
     const reminder = "<scoped-rules-reminder from=\"assets/nested/AGENTS.md\" scope=\"assets/nested\">" ++
         "The rules fx added earlier for this folder still apply.</scoped-rules-reminder>";
     const registry = context_contract.Registry{ .default_provider = builtin_context.provider };
@@ -1008,7 +1008,7 @@ test "files attached by path bring their folders' rules as a note on the turn's 
     defer alloc.free(b_path);
     const rules_path = try std.Io.Dir.path.join(alloc, &.{ workspace, "docs", "AGENTS.md" });
     defer alloc.free(rules_path);
-    const block = "<scoped-rules from=\"docs/AGENTS.md\" scope=\"docs\">\nATTACHED_FOLDER_RULE\n</scoped-rules>";
+    const block = "<scoped-rules from=\"docs/AGENTS.md\" scope=\"docs\">\nATTACHED_FOLDER_RULE\n</scoped-rules>\n" ++ builtin_context.repository_rules_note;
     const omitted = "<project-rules-omitted from=\"https://example.test/doc.md\" reason=\"unsafe target\" />";
     const reminder = "<scoped-rules-reminder from=\"docs/AGENTS.md\" scope=\"docs\">" ++
         "The rules fx added earlier for this folder still apply.</scoped-rules-reminder>";
@@ -6774,6 +6774,7 @@ test "a steer that hands off after a resumed turn's first step compacts keeps th
     try std.testing.expect(hooks.history_turns.items[0] == .compacted_summary);
     const handed_off = hooks.history_turns.items[1];
     try std.testing.expect(handed_off == .interrupted);
+    try std.testing.expect(handed_off.interrupted.steering_handoff);
     try std.testing.expectEqualStrings("EARLIER_RUN_TEXT", handed_off.interrupted.assistant orelse "");
 }
 

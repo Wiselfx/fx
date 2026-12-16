@@ -7,8 +7,10 @@
 On every pull request it runs each check file, ci/arch-v2/FXC-<n>.json
 (check_files.py), and fails when one is weaker than on the base commit. On a
 pull request with the `architecture` label it also checks the PR text, the diff
-against its kind, the frozen E2E tests and TLA+ models (pr_rules.py), and shows
-the size change from the Binary Size report (size_report.py). On any other
+against its kind, the frozen E2E tests and TLA+ models (pr_rules.py), and the
+size change from the Binary Size report (size_report.py): growth needs a
+`Size reason:` line, and 16 KB or more, or a size that cannot be read, needs
+the `size-ok` label (size_rule.py). On any other
 pull request it runs the lane check (scripts/check_architecture_lane.py): such
 a pull request may not create the new folders or move files the v2 work moves.
 
@@ -34,7 +36,9 @@ sys.path.insert(1, str(REPO_ROOT))
 import check_files  # noqa: E402
 import pr_rules  # noqa: E402
 import size_report  # noqa: E402
+import size_rule  # noqa: E402
 from scripts import check_architecture_lane as lane  # noqa: E402
+from scripts.zig_imports import display  # noqa: E402
 
 LABEL = lane.LABEL
 # Binary Size takes up to 45 minutes.
@@ -77,17 +81,19 @@ def architecture_report(repo: pathlib.Path, base: str, head: str, body: str) -> 
     failures += pr_rules.frozen_problems(changes)
     if kind is not None:
         failures += pr_rules.kind_problems(kind, changes)
-    return [f"kind: {kind or 'unknown'}, {len(changes)} files changed"], failures
+    # Each failure is one line that may name a path, so a line break in the
+    # path is escaped too.
+    return [f"kind: {kind or 'unknown'}, {len(changes)} files changed"], [display(failure) for failure in failures]
 
 
 def lane_report(repo: pathlib.Path, base: str, head: str) -> tuple[list[str], list[str]]:
     try:
         found = lane.problems(repo, base, head)
     except lane.LaneError as error:
-        return ["lane check: cannot run"], [f"lane check: {error}"]
+        return ["lane check: cannot run"], [f"lane check: {display(str(error))}"]
     if not found:
         return ["lane check: passes"], []
-    return [f"lane check: {len(found)} problems"], [f"lane check: {line}; {lane.HOW_TO_FIX}" for line in found]
+    return [f"lane check: {len(found)} problems"], [f"lane check: {display(line)}; {lane.HOW_TO_FIX}" for line in found]
 
 
 def ci(args: argparse.Namespace) -> int:
@@ -101,14 +107,15 @@ def ci(args: argparse.Namespace) -> int:
         failures += more_failures
         lines.append("size (Binary Size report):")
         if failures:
-            # The size never fails a pull request, so a failed one need not
-            # wait up to an hour for it.
+            # The pull request fails anyway, so it need not wait up to an
+            # hour for its size.
             lines.append("  not read: the failures below come first")
         else:
             print(f"waiting up to {args.size_wait_seconds} seconds for the Binary Size run", flush=True)
             with tempfile.TemporaryDirectory() as folder:
                 sizes = size_report.fetch(args.repo, args.head, int(pull["number"]), pathlib.Path(folder), args.size_wait_seconds)
             lines += [f"  {size.line()}" for size in sizes]
+            failures += size_rule.problems(sizes, labels, pull.get("body") or "")
     else:
         more_lines, more_failures = lane_report(REPO_ROOT, args.base, args.head)
         lines += more_lines
@@ -122,8 +129,11 @@ def show(lines: list[str], failures: list[str]) -> None:
     text = "\n".join(lines)
     if failures:
         text += "\n\nFailures:\n" + "\n".join(f"- {failure}" for failure in failures)
-    # A path that is not UTF-8 reads as lone surrogates, which no UTF-8
-    # writer takes.
+    # A check's output keeps its line breaks; every other character that
+    # drives a terminal or changes the layout is escaped (RULES.md R4.6).
+    text = "\n".join(display(line) for line in text.split("\n"))
+    # display shows a byte that is not UTF-8 as \xNN. A lone surrogate from
+    # the event JSON stands for no byte, and no UTF-8 writer takes it.
     text = LONE_SURROGATE.sub("\ufffd", text)
     print(text)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")

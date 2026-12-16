@@ -399,6 +399,8 @@ pub const TraceRow = struct {
     /// The host that started it, whose registry holds its work, or null
     /// before it is bound.
     host: ?*subagent_tool_host.Runtime,
+    /// The chat of the instance whose tree it is in (`agents.traceChatOf`).
+    chat: u64 = 0,
 };
 
 /// What an agent in `state` is doing for a state that stands for others,
@@ -2401,6 +2403,13 @@ pub fn Runtime(comptime App: type) type {
             return busyAs(most) orelse .idle;
         }
 
+        /// Whether instance `target`, null for the first, is working or waits
+        /// for the person, as the agent list says; false when it is idle or
+        /// its turn finished. Main loop only.
+        pub fn instanceBusy(app: *App, target: ?*ChildAgent) bool {
+            return busyAs(stateOf(app, target)) != null;
+        }
+
         /// Whether a turn of any agent `busiest` reads began or went on since
         /// the last call, which clears each (`WorkerRuntime.takeBeganWork`).
         /// Main loop only.
@@ -3855,6 +3864,7 @@ pub fn Runtime(comptime App: type) type {
                     .effort = effortLabel(app, agent, model),
                     .status = try statusText(app, child, alloc),
                     .host = child.parent_host,
+                    .chat = agents.traceChatOf(agent, &app.main_agent),
                 });
             }
         }
@@ -3963,11 +3973,19 @@ pub fn Runtime(comptime App: type) type {
         /// shows a request that waits for the user: the screen's row for the
         /// agent on it, the one kept with its transcript for a hidden one.
         fn requestWaitsForUser(app: *App, target: ?*ChildAgent) bool {
+            const agent = targetAgent(app, target);
             // A request whose model pick a hook check holds is being answered, not waiting for the person, until the
             // hooks decide: so no card is lent for it, the footer and the list do not ask for it, and the keys stay
             // with the composer and the check (`tests/tla/subagent/ViewWaits.tla` CardYieldsToHeldPick).
             if (comptime @hasField(App, "hook_gate")) {
-                if (app.hook_gate.holdsPickFor(@intFromPtr(targetAgent(app, target)))) return false;
+                if (app.hook_gate.holdsPickFor(@intFromPtr(agent))) return false;
+            }
+            // The status row keeps the old wait until the worker's next status
+            // drains; once the person answered it, no stale card is lent back.
+            if (comptime agents.hasAgentField(App, "worker")) {
+                if (comptime @hasDecl(@TypeOf(agent.worker), "recoveryAnswerUnread")) {
+                    if (agent.worker.recoveryAnswerUnread()) return false;
+                }
             }
             if (target == app.agent_on_screen) {
                 if (comptime !@hasDecl(@TypeOf(app.shell), "worker_status_state")) return false;
@@ -5244,6 +5262,8 @@ pub fn Runtime(comptime App: type) type {
                         .name = started.tool_name,
                         .arguments_json = started.arguments_json orelse "{}",
                         .mcp_tool = started.mcp_tool,
+                        .toolbox_entry = started.toolbox_entry,
+                        .mcp_server_hint = started.mcp_server_hint,
                     };
                     // The plain label, as fx ask names the call; the screen's
                     // own rows are styled.
