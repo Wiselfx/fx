@@ -1527,7 +1527,7 @@ const App = struct {
     /// thread blocked on the network or a disk scan cannot hold the prompt.
     /// The caller must end the process without further teardown; the returned
     /// handoff is owned by the caller.
-    pub fn shutdownForProcessExit(self: *App) app_session_runtime.ShutdownOutcome {
+    pub fn shutdownForProcessExit(self: *App, upgrade: ?app_entry_runtime.Upgrade) app_session_runtime.ShutdownOutcome {
         // The process ends here, so every session closed below reports exit, whatever brought it here. A hangup
         // closes without setting should_exit, and its SessionEnd hooks would otherwise run as a switch.
         self.should_exit = true;
@@ -1564,6 +1564,10 @@ const App = struct {
             AgentsAppRuntime.discardChildSubmissions(self);
         InputAppRuntime.endLatePasteForExit(self);
         var resume_line_buffer: [512]u8 = undefined;
+        const resume_id = self.exitResumeId();
+        var restart_arena = std.heap.ArenaAllocator.init(self.alloc);
+        defer restart_arena.deinit();
+        const restart = app_entry_runtime.deadlineRestart(restart_arena.allocator(), upgrade, resume_id, main_agent.session_persistence.shutdown_failure);
         // One deadline bounds the whole exit. Each wait below ends by its
         // handover, and past it the closer cuts the exit: it saves and stops,
         // and the turn this exit did not finish stays open for the next
@@ -1575,7 +1579,8 @@ const App = struct {
         app_lifecycle.beginExit(.{
             .owed_notices = owed_notices,
             .dropped_prompts = dropped_prompts,
-            .resume_line = self.exitResumeLine(&resume_line_buffer),
+            .resume_line = if (resume_id) |id| ui_render.formatOwnResumeHandoff(&resume_line_buffer, id) catch null else null,
+            .restart = restart,
         });
         const handover_ms = closer.exitHandoverMs() orelse io_mod.awakeMilliTimestamp();
         if (comptime !host_target.is_wasm) {
@@ -1926,15 +1931,9 @@ const App = struct {
         );
     }
 
-    /// The resume line a cut of the exit writes, formatted into `buffer`:
-    /// the saved session of the instance that holds the resume request, as
-    /// its own close would name it, in fx's own theme, as the exit prints it
-    /// once it released a named one (`releaseAppliedThemes`). Null when that
-    /// close would name none.
-    fn exitResumeLine(self: *App, buffer: []u8) ?[]const u8 {
+    fn exitResumeId(self: *App) ?[]const u8 {
         const holder = AgentsAppRuntime.resumeIntentHolder(self) orelse return null;
-        const id = SessionAppRuntime.exitResumeSessionId(holder) orelse return null;
-        return ui_render.formatOwnResumeHandoff(buffer, id) catch null;
+        return SessionAppRuntime.exitResumeSessionId(holder);
     }
 
     /// A wait of the exit ran out at its handover: the closer cuts the exit
@@ -6385,6 +6384,36 @@ test "a ready frame with the last word of a reply skips only this poll's wait" {
     app.shell.render_requests.request(.transcript);
     try std.testing.expectEqual(@as(i32, 0), App.loopPollTimeoutMs(app, 8));
     try app.pacer.tick(app.alloc, assistant_pacer.reveal_frame_ns, app.pacerCallbacks());
+    try std.testing.expectEqual(loop_timeout.active_ms, App.loopPollTimeoutMs(app, 8));
+}
+
+test "a reply that finishes after its text is out skips only this poll's wait" {
+    var fixture: NullSinkApp = undefined;
+    try fixture.init(std.testing.allocator);
+    defer fixture.deinit();
+    defer fixture.app.lifecycle_runtime.deinit();
+    defer loop_wake.disarm();
+    const app = &fixture.app;
+    const agent = &app.main_agent;
+    defer agent.worker.deinit(std.heap.c_allocator);
+    defer agent.session_persistence.deinit(app.alloc);
+    defer agent.session.deinit(app.alloc);
+    defer agent.session_title.deinit(app.alloc);
+    try app.pacer.enqueue(app.alloc, "done ");
+    try app.pacer.tick(app.alloc, 0, app.pacerCallbacks());
+    try app.pacer.tick(app.alloc, assistant_pacer.reveal_frame_ns, app.pacerCallbacks());
+    try std.testing.expect(!app.pacer.hasPending());
+    const turn: types.HistoryTurn = .{ .assistant = .{ .user = .{ .text = @constCast("ask") }, .assistant = @constCast("done") } };
+    try agent.worker.pushEvent(std.heap.c_allocator, .{ .finish_prompt = &.{
+        .turn = turn,
+        .summary = .{ .token_progress = .{ .output_tokens = 1 } },
+        .terminal_outcome = .completed,
+    } });
+    try App.tickAgentInContext({}, app, agent);
+    try std.testing.expect(!agent.worker.hasPendingEvents());
+    app.shell.render_requests.request(.transcript);
+    try std.testing.expectEqual(@as(i32, 0), App.loopPollTimeoutMs(app, 8));
+    try App.tickAgentInContext({}, app, agent);
     try std.testing.expectEqual(loop_timeout.active_ms, App.loopPollTimeoutMs(app, 8));
 }
 
