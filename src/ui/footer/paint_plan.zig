@@ -33,6 +33,7 @@ const usage_presentation = @import("usage_presentation.zig");
 const question_ui = @import("question_ui.zig");
 const wait_card_ui = @import("wait_card_ui.zig");
 const render_input = @import("render_input.zig");
+const todo_store = @import("../../core/tooling/todo_store.zig");
 const row_text = @import("row_text.zig");
 const list_window = @import("../../core/shared/list_window.zig");
 const vt_emulator = @import("../../core/terminal/engine.zig");
@@ -670,13 +671,14 @@ fn pushTodoRows(
     const budget_usize: usize = budget;
     for (ctx.todo_lines, 0..) |line, index| {
         if (index >= budget_usize) break;
+        const kind: todo_store.LineKind = if (index < ctx.todo_kinds.len) ctx.todo_kinds[index] else .pending;
         var row: std.ArrayList(u8) = .empty;
         defer row.deinit(alloc);
-        try row.appendSlice(alloc, ui_render.dim_style);
-        // The task store indents a subtask with spaces, and terminal-safe text
-        // collapses runs of whitespace, so the indent is written as it is.
+        try row.appendSlice(alloc, todoStyle(kind));
+        // A subtask's indent is part of the layout, and terminal-safe text
+        // collapses runs of whitespace, so the indent is written as itself.
         const indent = line.len - std.mem.trimStart(u8, line, " ").len;
-        try row.appendSlice(alloc, line[0..indent]);
+        if (indent > 0) try row.appendSlice(alloc, line[0..indent]);
         try row_text.appendTerminalSafeSingleLine(alloc, &row, line[indent..], width -| @as(u16, @intCast(indent)));
         try row.appendSlice(alloc, ui_render.reset_style);
         try pushFooterBandRow(
@@ -687,6 +689,22 @@ fn pushTodoRows(
             &row,
         );
     }
+}
+
+/// A finished task recedes, the one in flight is the brightest thing in the
+/// panel, and the heading and the overflow count stay quiet so the work reads
+/// first.
+fn todoStyle(kind: todo_store.LineKind) []const u8 {
+    return switch (kind) {
+        // The heading is a label, not work, so it reads quieter than its rows.
+        .header => ui_render.subtitle_style,
+        // The one task in flight is the thing to look at.
+        .in_progress => ui_render.hint_style,
+        .pending => ui_render.statusline_style,
+        // A finished task stays legible but stops competing with the rest.
+        .completed => ui_render.dim_style,
+        .overflow => ui_render.dim_style,
+    };
 }
 
 /// Whether the footer draws the sign-in picker or its key field, which the
