@@ -1,0 +1,195 @@
+name: LEAN sync
+
+# main is the upstream mirror plus the fork's patch commits.
+# LEAN is a rebased delta on top of main and is never merged.
+# One workflow owns both, so a push made here does not need to retrigger CI:
+# GitHub suppresses workflow runs caused by its own token.
+
+on:
+  schedule:
+    - cron: "23 5 * * 1"
+  workflow_dispatch:
+    inputs:
+      promote:
+        description: Move LEAN onto the rebuilt candidate after it builds
+        type: boolean
+        default: true
+
+concurrency:
+  group: lean-sync
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM_REPO: vercel-labs/fx
+  ZIG_VERSION: "0.17.1"
+
+jobs:
+  sync-main:
+    name: main from upstream
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Restore remembered resolutions
+        uses: actions/cache@v4
+        with:
+          path: .git/rr-cache
+          key: rerere-${{ github.run_id }}
+          restore-keys: rerere-
+
+      - name: Merge upstream into main
+        id: merge
+        shell: bash
+        run: |
+          set -uo pipefail
+          git config user.name "lean-sync"
+          git config user.email "lean-sync@users.noreply.github.com"
+          git config rerere.enabled true
+          git config rerere.autoupdate true
+
+          git remote add upstream "https://github.com/${UPSTREAM_REPO}.git"
+          git fetch --filter=blob:none upstream main
+
+          if git merge-base --is-ancestor upstream/main HEAD; then
+            echo "main already contains upstream/main."
+            exit 0
+          fi
+
+          if git merge --no-edit \
+              -m "Merge branch '${UPSTREAM_REPO}:main' into main" upstream/main; then
+            git push origin HEAD:main
+            echo "main advanced to $(git rev-parse --short HEAD)."
+          else
+            list=$(git diff --name-only --diff-filter=U | sort -u)
+            git merge --abort
+            {
+              echo "### main could not merge upstream/main"
+              echo
+              echo '```'
+              printf '%s\n' "$list"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::main merge conflicts in: $(printf '%s' "$list" | tr '\n' ' ')"
+            exit 1
+          fi
+
+  rebase-lean:
+    name: LEAN from main
+    needs: sync-main
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Restore remembered resolutions
+        uses: actions/cache@v4
+        with:
+          path: .git/rr-cache
+          key: rerere-${{ github.run_id }}
+          restore-keys: rerere-
+
+      - name: Rebase LEAN onto main
+        id: rebase
+        shell: bash
+        run: |
+          set -uo pipefail
+          git config user.name "lean-sync"
+          git config user.email "lean-sync@users.noreply.github.com"
+          git config rerere.enabled true
+          git config rerere.autoupdate true
+
+          git fetch origin LEAN
+          git checkout -B lean-probe origin/LEAN
+
+          if git rebase origin/main; then
+            git push --force origin lean-probe:LEAN-next
+            echo "Candidate on LEAN-next at $(git rev-parse --short HEAD)."
+          else
+            list=$(git diff --name-only --diff-filter=U | sort -u)
+            git rebase --abort
+            {
+              echo "### LEAN could not rebase onto main"
+              echo
+              echo '```'
+              printf '%s\n' "$list"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::LEAN rebase conflicts in: $(printf '%s' "$list" | tr '\n' ' ')"
+            exit 1
+          fi
+
+  build:
+    name: build candidate
+    needs: rebase-lean
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out the candidate
+        uses: actions/checkout@v4
+        with:
+          ref: LEAN-next
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+
+      - name: Restore the Zig cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.zig-cache
+          key: zig-lean-${{ env.ZIG_VERSION }}-${{ hashFiles('build.zig', 'build.zig.zon', 'src/lean/**') }}
+          restore-keys: zig-lean-${{ env.ZIG_VERSION }}-
+
+      - name: Check the LEAN sources
+        run: zig fmt --check src/lean
+
+      - name: Build
+        run: zig build -Dlean -Dtarget=aarch64-linux-gnu
+
+      - name: Upload fx
+        uses: actions/upload-artifact@v4
+        with:
+          name: fx-aarch64-linux
+          path: zig-out/bin/fx
+          if-no-files-found: error
+
+  promote:
+    name: LEAN from candidate
+    needs: [rebase-lean, build]
+    if: >-
+      github.event_name == 'schedule' ||
+      (github.event_name == 'workflow_dispatch' && inputs.promote)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Move LEAN onto the candidate
+        shell: bash
+        run: |
+          set -uo pipefail
+          git fetch origin LEAN LEAN-next
+          git checkout -B lean-promote origin/LEAN-next
+
+          if ! git merge-base --is-ancestor origin/main lean-promote; then
+            echo "::error::candidate does not contain main"
+            exit 1
+          fi
+
+          git push --force-with-lease=refs/heads/LEAN:"$(git rev-parse origin/LEAN)" \
+            origin lean-promote:refs/heads/LEAN
+          echo "LEAN now at $(git rev-parse --short lean-promote)."
