@@ -534,6 +534,10 @@ pub const RenderContext = struct {
     permission_mode: types.PermissionMode = .ask,
     steering_messages: []const []const u8 = &.{},
     steering_waits_for_boundary: bool = false,
+    /// The task list as the footer draws it, one row per line, headed by its
+    /// counts (`core/tooling/todo_store.zig`). Unlike steering, this shows
+    /// whether or not a turn waits on it.
+    todo_lines: []const []const u8 = &.{},
     fast_indicator_active: bool = false,
     effort: types.ReasoningEffort = .auto,
     model_supports_effort: bool = false,
@@ -881,6 +885,14 @@ pub fn steeringBannerRowsForMessages(
     if (messages.len == 0 or !waits_for_boundary) return 0;
     const unbounded_rows = std.math.maxInt(u16);
     return bannerLayout(messages, width, waits_for_boundary, unbounded_rows).rows +| steering_composer_gap_rows;
+}
+
+/// The rows the task list needs above the composer. Unlike steering, this is
+/// process state rather than something a turn is waiting on, so it reserves
+/// its rows whether or not a turn runs. Each line is built short enough to
+/// clip, so no row wraps into two.
+pub fn todoBandRows(ctx: RenderContext) u16 {
+    return @intCast(@min(ctx.todo_lines.len, std.math.maxInt(u16)));
 }
 
 pub fn steeringBannerRows(ctx: RenderContext, width: u16) u16 {

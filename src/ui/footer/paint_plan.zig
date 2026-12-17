@@ -654,6 +654,38 @@ fn pushSteeringRows(
     }
 }
 
+/// The task list's rows, under the steering rows and above the composer. The
+/// band is sized by `render_input.todoBandRows`, so the loop paints exactly
+/// the rows the plan reserved.
+fn pushTodoRows(
+    alloc: Allocator,
+    frame: *footer_viewport.ComposedFooterFrame,
+    plan: PaintPlan,
+    ctx: render_input.RenderContext,
+    width: u16,
+) !void {
+    if (ctx.todo_lines.len == 0 or !plan.footer.banner_active) return;
+    const steering_rows = render_input.steeringBannerRows(ctx, width);
+    const budget = plan.footer.banner_rows -| steering_rows;
+    if (budget == 0) return;
+    const budget_usize: usize = budget;
+    for (ctx.todo_lines, 0..) |line, index| {
+        if (index >= budget_usize) break;
+        var row: std.ArrayList(u8) = .empty;
+        defer row.deinit(alloc);
+        try row.appendSlice(alloc, ui_render.dim_style);
+        try row_text.appendTerminalSafeSingleLine(alloc, &row, line, width);
+        try row.appendSlice(alloc, ui_render.reset_style);
+        try pushFooterBandRow(
+            alloc,
+            frame,
+            plan,
+            plan.footer.banner +| steering_rows +| @as(u16, @intCast(index)),
+            &row,
+        );
+    }
+}
+
 /// Whether the footer draws the sign-in picker or its key field, which the
 /// hint row names. The picker shows when it is the menu block's top surface
 /// (`composer_menu.Surface`), and the key field with the composer. A prompt
@@ -696,6 +728,7 @@ pub fn composeFooterFrame(
     errdefer frame.deinit(alloc);
 
     try pushSteeringRows(alloc, &frame, plan, ctx, shell.layout.cols);
+    try pushTodoRows(alloc, &frame, plan, ctx, shell.layout.cols);
 
     const needs_top_divider = !input.input_visible or input.composer_top_chrome_rows > 0;
     if (needs_top_divider) {
@@ -1277,6 +1310,7 @@ fn composeFileApprovalFooterFrame(
     errdefer frame.deinit(alloc);
 
     try pushSteeringRows(alloc, &frame, plan, input.ctx, shell.layout.cols);
+    try pushTodoRows(alloc, &frame, plan, input.ctx, shell.layout.cols);
 
     const profile_top = plan.footer.top_divider;
     const allocated_rows = plan.footer.hint - profile_top + 1;
