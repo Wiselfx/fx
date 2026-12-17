@@ -140,7 +140,7 @@ fn call(ctx: tool_dispatch.DispatchContext, erased: tool_dispatch.ToolInput) too
     } else if (std.mem.eql(u8, action, "get")) {
         const id = fieldId(args) orelse return fail(&out, "get needs id");
         const task = find(id) orelse return fail(&out, "no task with that id");
-        try writeTask(&out, task);
+        try writeTask(&out, task.*);
     } else if (std.mem.eql(u8, action, "update")) {
         const id = fieldId(args) orelse return fail(&out, "update needs id");
         const task = find(id) orelse return fail(&out, "no task with that id");
