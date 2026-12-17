@@ -842,7 +842,7 @@ pub const all = [_]tool_dispatch.Tool{
 const lean_tools: [lean.count]tool_dispatch.Tool = if (build_options.lean) lean.assemble(all) else undefined;
 
 pub const registry = tool_dispatch.Registry{ .tools = if (build_options.builtin_tools)
-    (if (build_options.lean) lean_tools[0..] else all[0..])
+    (if (build_options.lean) &lean_tools else all[0..])
 else
     names_only[0..] };
 
