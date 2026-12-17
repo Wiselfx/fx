@@ -130,17 +130,17 @@ fn call(ctx: tool_dispatch.DispatchContext, erased: tool_dispatch.ToolInput) too
         const id = next_id;
         next_id += 1;
         try tasks.append(state_alloc, .{ .id = id, .subject = owned });
-        try writeTask(&out.writer, tasks.items[tasks.items.len - 1]);
+        try writeTask(&out, tasks.items[tasks.items.len - 1]);
     } else if (std.mem.eql(u8, action, "list")) {
         if (tasks.items.len == 0) {
-            try out.writer.writeAll("no tasks\n");
+            try write(&out, "no tasks\n", .{});
         } else {
-            for (tasks.items) |task| try writeTask(&out.writer, task);
+            for (tasks.items) |task| try writeTask(&out, task);
         }
     } else if (std.mem.eql(u8, action, "get")) {
         const id = fieldId(args) orelse return fail(&out, "get needs id");
         const task = find(id) orelse return fail(&out, "no task with that id");
-        try writeTask(&out.writer, task);
+        try writeTask(&out, task);
     } else if (std.mem.eql(u8, action, "update")) {
         const id = fieldId(args) orelse return fail(&out, "update needs id");
         const task = find(id) orelse return fail(&out, "no task with that id");
@@ -152,7 +152,7 @@ fn call(ctx: tool_dispatch.DispatchContext, erased: tool_dispatch.ToolInput) too
             task.status = std.meta.stringToEnum(Status, text) orelse
                 return fail(&out, "status must be pending, in_progress or completed");
         }
-        try writeTask(&out.writer, task.*);
+        try writeTask(&out, task.*);
     } else if (std.mem.eql(u8, action, "delete")) {
         const id = fieldId(args) orelse return fail(&out, "delete needs id");
         var index: usize = 0;
@@ -162,14 +162,14 @@ fn call(ctx: tool_dispatch.DispatchContext, erased: tool_dispatch.ToolInput) too
             var move = index;
             while (move + 1 < tasks.items.len) : (move += 1) tasks.items[move] = tasks.items[move + 1];
             tasks.items.len -= 1;
-            try out.writer.print("deleted #{d}\n", .{id});
+            try write(&out, "deleted #{d}\n", .{id});
             return .{ .success = try out.toOwnedSlice() };
         }
         return fail(&out, "no task with that id");
     } else if (std.mem.eql(u8, action, "clear")) {
         for (tasks.items) |task| state_alloc.free(task.subject);
         tasks.items.len = 0;
-        try out.writer.writeAll("cleared\n");
+        try write(&out, "cleared\n", .{});
     } else {
         return fail(&out, "unknown action");
     }
@@ -177,12 +177,17 @@ fn call(ctx: tool_dispatch.DispatchContext, erased: tool_dispatch.ToolInput) too
 }
 
 fn fail(out: *std.Io.Writer.Allocating, message: []const u8) tool_dispatch.DispatchError!tool_dispatch.ToolResult {
-    try out.writer.writeAll(message);
+    try write(out, "{s}", .{message});
     return .{ .failure = try out.toOwnedSlice() };
 }
 
-fn writeTask(writer: *std.Io.Writer, task: Task) !void {
-    try writer.print("{d}. [{s}] {s}\n", .{ task.id, task.status.mark(), task.subject });
+/// The allocating writer's only failure is running out of memory.
+fn write(out: *std.Io.Writer.Allocating, comptime fmt: []const u8, args: anytype) tool_dispatch.DispatchError!void {
+    out.writer.print(fmt, args) catch return error.OutOfMemory;
+}
+
+fn writeTask(out: *std.Io.Writer.Allocating, task: Task) tool_dispatch.DispatchError!void {
+    try write(out, "{d}. [{s}] {s}\n", .{ task.id, task.status.mark(), task.subject });
 }
 
 fn find(id: u32) ?*Task {

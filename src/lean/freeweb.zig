@@ -44,12 +44,12 @@ fn format(alloc: std.mem.Allocator, printed: []const u8) std.mem.Allocator.Error
     errdefer out.deinit();
     for (sources.array.items) |source| {
         if (source != .object) continue;
-        try out.writer.print("• {s}\n  {s}\n", .{
+        try write(&out, "• {s}\n  {s}\n", .{
             text(source.object.get("title")),
             text(source.object.get("url")),
         });
         const snippet = text(source.object.get("snippet"));
-        if (snippet.len > 0) try out.writer.print("  {s}\n", .{snippet});
+        if (snippet.len > 0) try write(&out, "  {s}\n", .{snippet});
     }
     if (out.written().len == 0) {
         out.deinit();
@@ -64,4 +64,9 @@ fn text(value: ?std.json.Value) []const u8 {
         .string => |s| s,
         else => "",
     };
+}
+
+/// The allocating writer's only failure is running out of memory.
+fn write(out: *std.Io.Writer.Allocating, comptime fmt: []const u8, args: anytype) std.mem.Allocator.Error!void {
+    out.writer.print(fmt, args) catch return error.OutOfMemory;
 }
