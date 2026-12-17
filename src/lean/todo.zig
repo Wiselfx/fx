@@ -185,6 +185,10 @@ fn createAction(out: *std.Io.Writer.Allocating, args: std.json.ObjectMap) tool_d
             return try fail(out, "create with tasks takes description, active_form, owner and blocked_by on each item, not at the top level", .{});
         }
     }
+    // The ids this batch will assign. A batch item cannot wait on a sibling,
+    // because that id does not exist until the batch commits.
+    const first_id = todo_store.nextId();
+    const last_id = first_id + @as(u32, @intCast(items.array.items.len));
     // Validate every item before writing one, so a bad batch changes nothing.
     for (items.array.items, 0..) |item, index| {
         if (item != .object) return try fail(out, "tasks[{d}]: must be an object", .{index});
@@ -194,6 +198,9 @@ fn createAction(out: *std.Io.Writer.Allocating, args: std.json.ObjectMap) tool_d
         const blocked = idList(item.object, "blocked_by") catch
             return try fail(out, "tasks[{d}]: blocked_by must be an array of ids", .{index});
         for (blocked) |dependency| {
+            if (dependency >= first_id and dependency < last_id) {
+                return try fail(out, "tasks[{d}]: blocked_by: #{d} is another item in this batch; create the prerequisite first, then the dependent with blocked_by", .{ index, dependency });
+            }
             const found = todo_store.find(dependency) orelse
                 return try fail(out, "tasks[{d}]: blocked_by: #{d} not found", .{ index, dependency });
             if (found.status == .deleted) return try fail(out, "tasks[{d}]: blocked_by: #{d} is deleted", .{ index, dependency });
@@ -271,7 +278,9 @@ fn updateAction(out: *std.Io.Writer.Allocating, args: std.json.ObjectMap) tool_d
         }
         status_changed = target != task.status;
         task.status = target;
-        changed = changed or status_changed;
+        // Supplying a field is a mutable field, even when it names the status
+        // the task already has: that call is a no-op, not a malformed one.
+        changed = true;
     }
 
     if (args.get("add_blocked_by") != null) {
