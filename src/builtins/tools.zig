@@ -28,6 +28,7 @@ const install_skill_impl = @import("../tools/skills/install_skill.zig");
 const toolbox_impl = @import("../tools/capabilities/toolbox.zig");
 const web_fetch_impl = @import("../tools/web/fetch.zig");
 const web_search_impl = @import("../tools/web/search.zig");
+const lean = @import("../lean/lean.zig");
 
 const Allocator = std.mem.Allocator;
 
@@ -837,7 +838,13 @@ pub const all = [_]tool_dispatch.Tool{
 /// run only the host's tools, so it builds without their code: there, each
 /// tool keeps only its name, which is enough for an MCP tool's alias to still
 /// never take one.
-pub const registry = tool_dispatch.Registry{ .tools = if (build_options.builtin_tools) all[0..] else names_only[0..] };
+/// With `-Dlean`, the fork's tool set from `src/lean/lean.zig`; upstream's otherwise.
+const lean_tools: [lean.count]tool_dispatch.Tool = if (build_options.lean) lean.assemble(all) else undefined;
+
+pub const registry = tool_dispatch.Registry{ .tools = if (build_options.builtin_tools)
+    (if (build_options.lean) lean_tools[0..] else all[0..])
+else
+    names_only[0..] };
 
 const names_only = blk: {
     var tools: [all.len]tool_dispatch.Tool = undefined;

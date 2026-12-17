@@ -75,6 +75,7 @@ pub fn build(b: *std.Build) void {
     build_options.addOption(bool, "libfx", false);
     build_options.addOption(bool, "trace_log", true);
     build_options.addOption(bool, "builtin_tools", true);
+    build_options.addOption(bool, "lean", b.option(bool, "lean", "Offer the LEAN tool set from src/lean") orelse false);
     // Whether this build runs libfx's ACP kernel (fx-core.wasm and the
     // Node addon). Its switches are then constants, so the branches it
     // never takes are not compiled in. `fx acp` and fx-term.wasm run the
