@@ -1,0 +1,47 @@
+name: LEAN build
+
+# The sync workflow builds the candidate itself. This runs for a push you make
+# to LEAN by hand, which is the one path the sync workflow cannot cover.
+
+on:
+  push:
+    branches: [LEAN]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  ZIG_VERSION: "0.17.1"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install Zig
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29
+        with:
+          version: ${{ env.ZIG_VERSION }}
+          use-cache: false
+
+      - name: Restore the Zig cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ github.workspace }}/.zig-cache
+          key: zig-lean-${{ env.ZIG_VERSION }}-${{ hashFiles('build.zig', 'build.zig.zon', 'src/lean/**') }}
+          restore-keys: zig-lean-${{ env.ZIG_VERSION }}-
+
+      - name: Check the LEAN sources
+        run: zig fmt --check src/lean
+
+      - name: Build for this machine (aarch64 Linux)
+        run: zig build -Dlean -Dtarget=aarch64-linux-gnu
+
+      - name: Upload fx
+        uses: actions/upload-artifact@v4
+        with:
+          name: fx-aarch64-linux
+          path: zig-out/bin/fx
+          if-no-files-found: error
