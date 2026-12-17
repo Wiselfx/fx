@@ -116,9 +116,17 @@ fn modelPromptOverlay(model: []const u8) ?[]const u8 {
     return null;
 }
 
+/// With `-Dlean`, Viv's prompt stands in for fx's, also in hosts that present
+/// fx inside another application.
+const lean_system_prompt: []const u8 = @embedFile("../lean/viv.md");
+
+fn leanEmbeddedSystemPrompt() []const u8 {
+    return lean_system_prompt;
+}
+
 pub const prompt_policy = prompt_policy_contract.Policy{
-    .system_prompt = gateway_system_prompt,
-    .embedded_system_prompt_fn = embeddedSystemPrompt,
+    .system_prompt = if (build_options.lean) lean_system_prompt else gateway_system_prompt,
+    .embedded_system_prompt_fn = if (build_options.lean) leanEmbeddedSystemPrompt else embeddedSystemPrompt,
     .model_prompt_overlay_fn = modelPromptOverlay,
 };
 
