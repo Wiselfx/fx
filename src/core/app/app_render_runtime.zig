@@ -26,6 +26,7 @@ const debug_trace = @import("../shared/debug_trace.zig");
 const loop_trace = @import("../shared/loop_trace.zig");
 const diff_mod = @import("../output/diff.zig");
 const io_mod = @import("../shared/io.zig");
+const todo_store = @import("../tooling/todo_store.zig");
 const text_utils = @import("../shared/text_utils.zig");
 const permission_request = @import("../permissions/permission_request.zig");
 const subagent_execution = @import("../subagent/execution.zig");
@@ -906,6 +907,8 @@ pub fn Runtime(comptime App: type) type {
         var effort_picker_labels_buf: [types.ReasoningEffort.max_options + 1][]const u8 = undefined;
         var speed_picker_column: input_completion_runtime.CompletionRuntime(App).SpeedColumn = .{};
         var provider_picker_column: provider_picker_runtime.ColumnBuffer = .{};
+        var todo_snapshot: todo_store.Snapshot = .{};
+
         noinline fn footerContext(
             app: *App,
             agent: *AppAgent,
@@ -1148,8 +1151,12 @@ pub fn Runtime(comptime App: type) type {
                 .monitors = subagent_wait.monitors.count,
                 .reminders = subagent_wait.monitors.reminders,
             };
+            // The task list is process state, not turn state, so the footer reads
+            // it every frame and shows it whether or not a turn runs.
+            todo_store.snapshot(&todo_snapshot);
             return .{
                 .slash_registry = app.slashRegistry(),
+                .todo_lines = todo_snapshot.lines(),
                 .stream = visible_stream,
                 .compaction = if (comptime @hasDecl(@TypeOf(agent.worker), "compactionActivitySnapshot")) agent.worker.compactionActivitySnapshot() else .{},
                 .pending_prompt_activity = pendingPromptActivityVisible(app),
