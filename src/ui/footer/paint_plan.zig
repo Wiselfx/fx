@@ -674,7 +674,11 @@ fn pushTodoRows(
         var row: std.ArrayList(u8) = .empty;
         defer row.deinit(alloc);
         try row.appendSlice(alloc, ui_render.dim_style);
-        try row_text.appendTerminalSafeSingleLine(alloc, &row, line, width);
+        // The task store indents a subtask with spaces, and terminal-safe text
+        // collapses runs of whitespace, so the indent is written as it is.
+        const indent = line.len - std.mem.trimStart(u8, line, " ").len;
+        try row.appendSlice(alloc, line[0..indent]);
+        try row_text.appendTerminalSafeSingleLine(alloc, &row, line[indent..], width -| @as(u16, @intCast(indent)));
         try row.appendSlice(alloc, ui_render.reset_style);
         try pushFooterBandRow(
             alloc,

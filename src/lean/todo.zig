@@ -173,6 +173,10 @@ fn createAction(out: *std.Io.Writer.Allocating, args: std.json.ObjectMap) tool_d
             if (found.status == .deleted) return try fail(out, "blocked_by: #{d} is deleted", .{dependency});
         }
         const task = try appendTask(text, parent, blocked);
+        // A single create takes the same fields a batch item does.
+        if (string(args, "description")) |detail| try todo_store.setString(&task.description, detail);
+        if (string(args, "active_form")) |label| try todo_store.setString(&task.active_form, label);
+        if (string(args, "owner")) |owner| try todo_store.setString(&task.owner, owner);
         try write(out, "Created #{d}: {s} (pending)\n", .{ task.id, task.subject });
         return null;
     }
