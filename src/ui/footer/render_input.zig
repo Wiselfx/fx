@@ -20,6 +20,7 @@ const skill_runtime = @import("../../core/skills/skill_runtime.zig");
 const display_width = @import("../../core/shared/display_width.zig");
 const text_utils = @import("../../core/shared/text_utils.zig");
 const types = @import("../../core/shared/types.zig");
+const todo_store = @import("../../core/tooling/todo_store.zig");
 const workspace_access = @import("../../core/workspace/workspace_access.zig");
 const file_index = @import("../../core/workspace/file_index.zig");
 const workspace_menu = @import("../../core/workspace/workspace_menu.zig");
@@ -538,6 +539,9 @@ pub const RenderContext = struct {
     /// counts (`core/tooling/todo_store.zig`). Unlike steering, this shows
     /// whether or not a turn waits on it.
     todo_lines: []const []const u8 = &.{},
+    /// One per `todo_lines` entry, so the footer styles a heading, the task in
+    /// flight, and a finished one differently.
+    todo_kinds: []const todo_store.LineKind = &.{},
     fast_indicator_active: bool = false,
     effort: types.ReasoningEffort = .auto,
     model_supports_effort: bool = false,
