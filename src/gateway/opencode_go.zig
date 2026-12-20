@@ -266,6 +266,20 @@ test "opencode-go routes each model to its protocol definition" {
     try std.testing.expect(findModel("gemini-4-argon") == null);
 }
 
+test "opencode-go definitions build requests without a configured binding" {
+    const alloc = std.testing.allocator;
+    const request: streams.RequestData = .{
+        .model = "kimi-k3.1-pro",
+        .instructions = &.{.{ .role = .system, .content = "instructions" }},
+        .messages = &.{.{ .role = .user, .content = "hi" }},
+        .tool_choice = .auto,
+        .provider_options = .{},
+    };
+    const payload = try build(null, alloc, request);
+    defer alloc.free(payload);
+    try std.testing.expect(std.mem.find(u8, payload, "kimi-k3.1-pro") != null);
+}
+
 test "opencode-go catalog carries owned entries and capabilities" {
     const alloc = std.testing.allocator;
     var entries = try catalogEntries(alloc);

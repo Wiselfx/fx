@@ -77,7 +77,9 @@ fn definition_at(raw: ?*anyopaque) *const definitions.Definition {
 
 fn bound_identity(definition: *const definitions.Definition) model_provider.ProviderId {
     var identity = model_provider.parse(definition.id).?;
-    identity.configured.binding = definition.binding_identity();
+    // A built-in definition (OpenCode Go) parses to its own variant, which
+    // has no binding slot; only configured identities carry one.
+    if (identity == .configured) identity.configured.binding = definition.binding_identity();
     return identity;
 }
 
