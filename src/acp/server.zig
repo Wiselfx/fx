@@ -679,6 +679,7 @@ fn missingCredentialMessage(alloc: Allocator, provider: model_provider.ProviderI
         .codex => credentials.missing_chatgpt_credential_message,
         .grok => credentials.missing_grok_credential_message,
         .google => credentials.missingGoogleCredentialMessage(alloc),
+        .opencode_go => credentials.missing_opencode_credential_message,
         .configured => "Configured provider authentication is unavailable",
     };
 }

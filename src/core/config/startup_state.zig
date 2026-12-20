@@ -753,12 +753,12 @@ fn keychainReadDeferrable(
         .gateway => credentials.effectivePreferred(.gateway, preferred) orelse
             if (env_presence.gateway_env) return false else .fx_login,
         .google => credentials.effectivePreferred(.google, preferred) orelse .google_subscription,
-        .codex, .grok, .configured => return false,
+        .codex, .grok, .configured, .opencode_go => return false,
     };
     return switch (first_source) {
         .fx_login, .stored_key, .google_subscription => true,
         .gemini_api_key => !env_presence.gemini_env,
-        .vercel_oidc_token, .ai_gateway_api_key, .chatgpt_subscription, .grok_subscription, .host_managed, .configured => false,
+        .vercel_oidc_token, .ai_gateway_api_key, .chatgpt_subscription, .grok_subscription, .opencode_api_key, .host_managed, .configured => false,
     };
 }
 

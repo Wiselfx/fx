@@ -277,6 +277,7 @@ fn routeForCredential(source: ?types.CredentialSource) ?Route {
         .stored_key,
         .chatgpt_subscription,
         .grok_subscription,
+        .opencode_api_key,
         .configured,
         => null,
     };

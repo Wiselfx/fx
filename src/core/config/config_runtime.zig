@@ -25,6 +25,7 @@ const settings_keys = @import("settings_keys.zig");
 const project_config = @import("../mcp/project_config.zig");
 const model_provider = @import("model_provider.zig");
 const google_gemini_models = @import("../../gateway/google_gemini_models.zig");
+const opencode_go = @import("../../gateway/opencode_go.zig");
 const model_preferences = @import("model_preferences.zig");
 const configured_provider = @import("configured_provider.zig");
 const update_target = @import("../upgrade/update_target.zig");
@@ -631,6 +632,7 @@ pub fn settingsModelFor(
     return models.get(provider) orelse switch (provider) {
         .gateway => default_model,
         .google => run_model orelse google_gemini_models.default_model,
+        .opencode_go => run_model orelse opencode_go.default_model,
         .codex, .grok, .configured => run_model orelse return modelNotSelectedError(provider).?,
     };
 }
@@ -642,6 +644,7 @@ test "a run's model for a provider is its settings entry, else fx's default for 
     // fx's own default for a provider that has one, before the run's model.
     try std.testing.expectEqualStrings("gateway/default", try settingsModelFor("gateway/default", &models, .gateway, "run/model"));
     try std.testing.expectEqualStrings(google_gemini_models.default_model, try settingsModelFor("gateway/default", &models, .google, null));
+    try std.testing.expectEqualStrings(opencode_go.default_model, try settingsModelFor("gateway/default", &models, .opencode_go, null));
     // A provider with no default of fx's own takes the run's model, or none.
     try std.testing.expectEqualStrings("run/model", try settingsModelFor("gateway/default", &models, .codex, "run/model"));
     try std.testing.expectError(error.CodexModelNotSelected, settingsModelFor("gateway/default", &models, .codex, null));
@@ -660,7 +663,7 @@ fn modelNotSelectedError(provider: model_provider.ProviderId) ?ModelSelectionErr
     return switch (provider) {
         .codex => error.CodexModelNotSelected,
         .grok => error.GrokModelNotSelected,
-        .gateway, .google, .configured => error.ConfiguredModelNotSelected,
+        .gateway, .google, .opencode_go, .configured => error.ConfiguredModelNotSelected,
     };
 }
 
@@ -6465,7 +6468,7 @@ test "unknown provider names settings.json, and FX_HOME moves the name" {
     const msg = try unknownProviderMessage(alloc, "remte");
     defer alloc.free(msg);
     try std.testing.expectEqualStrings(
-        "unknown provider remte; expected gateway, google, codex, grok, or a name under \"providers\" in ~/.fx/settings.json",
+        "unknown provider remte; expected gateway, google, codex, opencode-go, grok, or a name under \"providers\" in ~/.fx/settings.json",
         msg,
     );
     try profile_paths.useFxHome("/Users/example/fx-home", "/Users/example");
@@ -6473,7 +6476,7 @@ test "unknown provider names settings.json, and FX_HOME moves the name" {
     const moved = try unknownProviderMessage(alloc, "remte");
     defer alloc.free(moved);
     try std.testing.expectEqualStrings(
-        "unknown provider remte; expected gateway, google, codex, grok, or a name under \"providers\" in $FX_HOME/settings.json",
+        "unknown provider remte; expected gateway, google, codex, opencode-go, grok, or a name under \"providers\" in $FX_HOME/settings.json",
         moved,
     );
 }

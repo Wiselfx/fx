@@ -76,6 +76,7 @@ const CatalogAuthenticatedSource = enum {
     grok_subscription,
     gemini_api_key,
     google_subscription,
+    opencode_api_key,
 
     fn credentialSource(self: CatalogAuthenticatedSource) Source {
         return switch (self) {
@@ -87,6 +88,7 @@ const CatalogAuthenticatedSource = enum {
             .grok_subscription => .grok_subscription,
             .gemini_api_key => .gemini_api_key,
             .google_subscription => .google_subscription,
+            .opencode_api_key => .opencode_api_key,
         };
     }
 };
@@ -252,6 +254,7 @@ pub fn catalogAccessForCredentialAndAccount(
         .grok_subscription => .grok_subscription,
         .gemini_api_key => .gemini_api_key,
         .google_subscription => .google_subscription,
+        .opencode_api_key => .opencode_api_key,
         .host_managed => unreachable,
         .configured => return .{ .public_only = .no_credential },
         .fx_login => blk: {
@@ -269,6 +272,7 @@ pub fn catalogAccessForCredentialAndAccount(
             .team_context = if (authenticated_source == .chatgpt_subscription or
                 authenticated_source == .grok_subscription or
                 authenticated_source == .gemini_api_key or
+                authenticated_source == .opencode_api_key or
                 authenticated_source == .google_subscription)
                 null
             else
@@ -339,6 +343,8 @@ pub const missing_chatgpt_credential_message = "fx needs a Codex subscription lo
 pub const missing_chatgpt_interactive_credential_message = "Codex needs a subscription login. Run /login, open Connections, then choose Codex subscription.";
 pub const missing_grok_credential_message = "fx needs a Grok subscription login for this model. Run fx login grok.";
 pub const missing_grok_interactive_credential_message = "Grok needs a subscription login. Run /login, open Connections, then choose Grok subscription.";
+pub const missing_opencode_credential_message = "fx needs an OpenCode Go API key for this model. Set OPENCODE_API_KEY.";
+pub const missing_opencode_interactive_credential_message = "OpenCode Go needs an API key. Set OPENCODE_API_KEY, then switch again.";
 pub const google_login_options = "fx login google, fx login google --api-key, or set GEMINI_API_KEY";
 pub const missing_google_credential_message = "fx needs a Google login or Gemini API key for this model. Run " ++ google_login_options ++ ".";
 pub const missing_google_interactive_credential_message = "Run /provider google to sign in with your Google AI Ultra plan or enter a Gemini API key, or set GEMINI_API_KEY.";
@@ -567,11 +573,11 @@ pub fn effectivePreferred(provider: model_provider.ProviderId, preferred: ?Sourc
     const source = preferred orelse return null;
     return switch (provider) {
         .gateway => switch (source) {
-            .chatgpt_subscription, .grok_subscription, .gemini_api_key, .google_subscription => null,
+            .chatgpt_subscription, .grok_subscription, .gemini_api_key, .google_subscription, .opencode_api_key => null,
             else => source,
         },
         .google => if (model_provider.authorizesCredential(.google, source) and source != .host_managed) source else null,
-        .codex, .grok, .configured => null,
+        .codex, .grok, .configured, .opencode_go => null,
     };
 }
 
@@ -648,6 +654,7 @@ fn missingExplicitResolution(source: Source) Resolution {
         .grok_subscription,
         .gemini_api_key,
         .google_subscription,
+        .opencode_api_key,
         .host_managed,
         .configured,
         => .{},
@@ -664,6 +671,7 @@ fn unavailableExplicitResolution(source: Source, err: anyerror) Resolution {
         .grok_subscription,
         .gemini_api_key,
         .google_subscription,
+        .opencode_api_key,
         .host_managed,
         .configured,
         => .{},
@@ -714,6 +722,7 @@ fn loadPreferredSource(
         .ai_gateway_api_key,
         .stored_key,
         .gemini_api_key,
+        .opencode_api_key,
         .host_managed,
         .configured,
         => loadSource(alloc, transport, secret_store, source),
@@ -735,6 +744,7 @@ pub fn loadSource(
         .chatgpt_subscription => loadChatGptCredential(alloc, transport, .if_needed),
         .grok_subscription => loadGrokCredential(alloc, transport, .if_needed),
         .gemini_api_key => loadGeminiApiKeyCredential(alloc),
+        .opencode_api_key => loadEnvCredential(alloc, "OPENCODE_API_KEY", source),
         .google_subscription => loadGoogleCredential(alloc, transport, .if_needed, null),
         .host_managed, .configured => null,
     };
@@ -750,7 +760,7 @@ pub const gateway_endpoint_source: Source = .ai_gateway_api_key;
 pub fn isGatewaySource(source: Source) bool {
     return switch (source) {
         .vercel_oidc_token, .ai_gateway_api_key, .fx_login, .stored_key => true,
-        .chatgpt_subscription, .grok_subscription, .gemini_api_key, .google_subscription, .host_managed, .configured => false,
+        .chatgpt_subscription, .grok_subscription, .gemini_api_key, .google_subscription, .opencode_api_key, .host_managed, .configured => false,
     };
 }
 
@@ -830,6 +840,7 @@ pub fn sourceExists(
                 break :blk false;
             },
         },
+        .opencode_api_key => nonEmptyEnvValue("OPENCODE_API_KEY") != null,
         .host_managed, .configured => false,
     };
 }
@@ -855,6 +866,7 @@ pub fn sourcePresence(
             .present
         else
             gemini_api_key.presence(),
+        .opencode_api_key => if (nonEmptyEnvValue("OPENCODE_API_KEY") != null) .present else .missing,
         .google_subscription => google_session.presence(),
         .host_managed, .configured => .missing,
     };
@@ -888,7 +900,7 @@ pub fn savedCredentialMayExist(
     const sources: []const Source = switch (provider) {
         .gateway => if (effectivePreferred(.gateway, preferred)) |source| &.{source} else &.{ .fx_login, .stored_key },
         .google => if (effectivePreferred(.google, preferred)) |source| &.{source} else &.{ .google_subscription, .gemini_api_key },
-        .codex, .grok, .configured => return true,
+        .codex, .grok, .configured, .opencode_go => return true,
     };
     for (sources) |source| {
         switch (source) {
@@ -987,6 +999,7 @@ pub fn requireSignInStorage(source: Source) error{CredentialStorageUnavailable}!
         .ai_gateway_api_key,
         .stored_key,
         .gemini_api_key,
+        .opencode_api_key,
         .host_managed,
         .configured,
         => {},
@@ -1172,7 +1185,7 @@ pub fn loadStoredSource(alloc: std.mem.Allocator, source: Source) !?Credential {
         .chatgpt_subscription => loadStoredChatGptCredential(alloc),
         .grok_subscription => loadStoredGrokCredential(alloc),
         .google_subscription => loadStoredGoogleCredential(alloc),
-        .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .host_managed, .configured => null,
+        .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .opencode_api_key, .host_managed, .configured => null,
     };
 }
 
@@ -1838,6 +1851,7 @@ pub fn sourceLabel(source: Source) []const u8 {
         .grok_subscription => "Grok subscription",
         .gemini_api_key => "Gemini API key",
         .google_subscription => "Google AI Ultra plan",
+        .opencode_api_key => "OpenCode Go API key",
         .host_managed => "host managed",
         .configured => "configured provider",
     };
@@ -1850,6 +1864,7 @@ pub fn sourceRefreshable(source: Source) bool {
         .ai_gateway_api_key,
         .stored_key,
         .gemini_api_key,
+        .opencode_api_key,
         .host_managed,
         .configured,
         => false,

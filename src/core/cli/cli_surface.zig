@@ -1754,7 +1754,7 @@ fn formatLoginProviderSwitchNotice(
 ) !?[]u8 {
     if (previous_provider.eql(target)) return null;
     const display_name = switch (target) {
-        .gateway, .codex, .grok, .google => provider_catalog.find(target).name,
+        .gateway, .codex, .grok, .google, .opencode_go => provider_catalog.find(target).name,
         .configured => target.label(),
     };
     // The model comes from a catalog, and a configured name from the profile.
@@ -1919,6 +1919,7 @@ fn runProviderLogin(alloc: Allocator, cfg: Config, provider: model_provider.Prov
         .codex => chatgpt_oauth.runLogin(alloc, cfg.gateway_provider.oauth_transport, cfg.url_opener),
         .grok => grok_oauth.runLogin(alloc, cfg.gateway_provider.oauth_transport, cfg.url_opener),
         .google => return error.GoogleLoginUsesDedicatedRunner,
+        .opencode_go => return error.ConfiguredProviderUsesEnvironmentAuth,
         .configured => return error.ConfiguredProviderUsesEnvironmentAuth,
     };
     signed_in catch |err| return signInFailure(hangup_watch, err);
@@ -2186,6 +2187,7 @@ fn activateProviderSelectionFallible(
             .codex => "Codex is already selected.\n",
             .grok => "Grok is already selected.\n",
             .google => "Google is already selected.\n",
+            .opencode_go => "OpenCode Go is already selected.\n",
             .configured => "Configured provider is already selected.\n",
         });
         return true;
@@ -2226,6 +2228,7 @@ fn activateProviderSelectionFallible(
                 else
                     "configure a Google credential first: run fx login google to use your Google AI Ultra plan, or, for a Gemini API key, run fx login google --api-key or set GEMINI_API_KEY",
                 .gateway => "configure a Gateway credential first",
+                .opencode_go => "configure an OpenCode Go credential first: set OPENCODE_API_KEY",
                 .configured => profile_paths.displayText("configure the connection's auth in ~/.fx/settings.json first"),
             },
         );
@@ -2238,6 +2241,7 @@ fn activateProviderSelectionFallible(
             .google => "Google model catalog is unavailable",
             .gateway => "Gateway model catalog is unavailable",
             .configured => "Configured model catalog is unavailable",
+            .opencode_go => "OpenCode Go model catalog is unavailable",
         });
         return false;
     };
@@ -2394,7 +2398,7 @@ fn activateProviderSelectionFallible(
     if (performed_login) |provider| switch (provider) {
         .codex => try writeStdout(deps, "Signed in with Codex.\n"),
         .grok => try writeStdout(deps, "Signed in with Grok.\n"),
-        .gateway, .google, .configured => {},
+        .gateway, .google, .configured, .opencode_go => {},
     };
     if (caller == .provider_command) {
         try writeStdout(deps, switch (target) {
@@ -2402,6 +2406,7 @@ fn activateProviderSelectionFallible(
             .codex => "Provider set to Codex.\n",
             .grok => "Provider set to Grok.\n",
             .google => "Provider set to Google.\n",
+            .opencode_go => "Provider set to OpenCode Go.\n",
             .configured => "Provider set to configured connection.\n",
         });
     }
@@ -3085,6 +3090,7 @@ fn runNonInteractiveWithDeps(
                     .grok => "fx models: Grok model catalog is unavailable\n",
                     .google => "fx models: Google model catalog is unavailable\n",
                     .configured => "fx models: Configured model catalog is unavailable\n",
+                    .opencode_go => "fx models: OpenCode Go model catalog is unavailable\n",
                 });
                 return .handled_failure;
             };
@@ -3907,6 +3913,7 @@ fn runLoginCommand(alloc: Allocator, cfg: Config, deps: RunDeps, rest: []const [
         .codex => try writeStdout(deps, "Signed in with Codex.\n"),
         .grok => try writeStdout(deps, "Signed in with Grok.\n"),
         .google => unreachable,
+        .opencode_go => {},
         .configured => try writeStdout(deps, configuredLoginNotice()),
     }
     try switch_notice.write(deps);
@@ -7149,7 +7156,7 @@ fn retryKeptSignOuts(
         .grok => .{ .grok, "Grok", LogoutWaitLine.grok_kept, grok_oauth.retryKeptSignOuts },
         .google => .{ .google, "Google", LogoutWaitLine.google_kept, google_oauth.retryKeptSignOuts },
         .gateway => .{ .fx_login, "Vercel", LogoutWaitLine.fx_login_kept, login_flow.retryKeptSignOuts },
-        .configured => return,
+        .configured, .opencode_go => return,
     };
     var transport = hangup_watch.signInTransport(cfg.gateway_provider.oauth_transport);
     const wait_line: LogoutWaitLine = .{ .deps = deps, .text = wait_text };

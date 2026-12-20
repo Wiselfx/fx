@@ -44,6 +44,15 @@ pub const entries = [_]Entry{
         .login_source = .chatgpt_subscription,
     },
     .{
+        .id = .opencode_go,
+        .slug = "opencode-go",
+        .name = "OpenCode Go",
+        .route_name = "OpenCode Go",
+        .description = "OpenCode Go subscription with an OpenCode API key",
+        .subscription = true,
+        .login_source = .opencode_api_key,
+    },
+    .{
         .id = .grok,
         .slug = "grok",
         .name = "Grok",
@@ -125,13 +134,13 @@ test "auth provider catalog uses the model provider identity and explicit aliase
 }
 
 test "catalog lists Vercel first, then Google, Codex, and Grok" {
-    const expected = [_]model_provider.ProviderId{ .gateway, .google, .codex, .grok };
+    const expected = [_]model_provider.ProviderId{ .gateway, .google, .codex, .opencode_go, .grok };
     try std.testing.expectEqual(expected.len, entries.len);
     for (expected, entries) |id, entry| try std.testing.expect(entry.id.eql(id));
 }
 
 test "the catalog names its providers in its own order" {
-    try std.testing.expectEqualStrings("vercel|google|codex|grok", slug_choices);
-    try std.testing.expectEqualStrings("gateway, google, codex, grok", provider_name_list);
+    try std.testing.expectEqualStrings("vercel|google|codex|opencode-go|grok", slug_choices);
+    try std.testing.expectEqualStrings("gateway, google, codex, opencode-go, grok", provider_name_list);
     for (provider_names, entries) |name, entry| try std.testing.expect(model_provider.parse(name).?.eql(entry.id));
 }

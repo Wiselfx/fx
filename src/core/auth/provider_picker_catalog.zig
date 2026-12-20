@@ -143,6 +143,7 @@ pub fn providerMethods(id: model_provider.ProviderId) []const Method {
         .gateway => &.{ .oauth, .api_key },
         .google => &.{ .plan, .api_key },
         .codex, .grok, .configured => &.{},
+        .opencode_go => &.{.api_key},
     };
 }
 
@@ -152,7 +153,7 @@ pub fn methodMatchesSource(method: Method, source: types.CredentialSource) bool 
     return switch (method) {
         .oauth => source == .fx_login or source == .vercel_oidc_token,
         .plan => source == .google_subscription,
-        .api_key => source == .ai_gateway_api_key or source == .stored_key or source == .gemini_api_key,
+        .api_key => source == .ai_gateway_api_key or source == .stored_key or source == .gemini_api_key or source == .opencode_api_key,
     };
 }
 

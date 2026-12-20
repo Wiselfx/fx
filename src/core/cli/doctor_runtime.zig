@@ -494,6 +494,7 @@ pub fn loginCommand(provider: model_provider.ProviderId) []const u8 {
         .codex => "fx login codex",
         .grok => "fx login grok",
         .google => credentials.google_login_options,
+        .opencode_go => "set OPENCODE_API_KEY",
         .configured => profile_paths.displayText("check the connection's auth in ~/.fx/settings.json"),
     };
 }

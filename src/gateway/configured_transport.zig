@@ -199,7 +199,10 @@ fn commandConnection(definition: *const definitions.Definition) command_auth.Con
 /// An adapter calls this before it builds a body, so a request with the wrong
 /// credential fails on that and not on what the body would have held.
 pub fn tokenOf(definition: *const definitions.Definition, request: streams.ModelRequest) !?[]const u8 {
-    if (request.credential.credentialSource() != .configured) return error.ConfiguredProviderCredentialRequired;
+    // The built-in OpenCode Go definitions ride this transport; their key
+    // arrives as the opencode_api_key credential, not a configured one.
+    const source = request.credential.credentialSource();
+    if (source != .configured and !(source == .opencode_api_key and std.mem.eql(u8, definition.id, "opencode-go"))) return error.ConfiguredProviderCredentialRequired;
     const token = request.credential.secret();
     if (token) |value| {
         if (value.len > max_secret_bytes) return error.InvalidConfiguredProviderCredential;

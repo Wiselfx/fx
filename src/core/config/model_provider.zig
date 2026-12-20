@@ -59,6 +59,7 @@ pub const ProviderId = union(enum) {
     codex,
     grok,
     google,
+    opencode_go,
     configured: struct {
         bytes: [configured_provider.max_id_bytes]u8 = @splat(0),
         len: u8,
@@ -72,6 +73,7 @@ pub const ProviderId = union(enum) {
             .codex => "codex",
             .grok => "grok",
             .google => "google",
+            .opencode_go => "opencode-go",
             .configured => |*value| value.bytes[0..value.len],
         };
     }
@@ -164,7 +166,7 @@ pub const ProviderSelection = struct {
 /// need a model from the settings, a flag, or `FX_MODEL`.
 pub fn hasDefaultModel(provider: ProviderId) bool {
     return switch (provider) {
-        .gateway, .google => true,
+        .gateway, .google, .opencode_go => true,
         .codex, .grok, .configured => false,
     };
 }
@@ -188,6 +190,7 @@ pub fn parse(value: []const u8) ?ProviderId {
     if (std.ascii.eqlIgnoreCase(value, "codex")) return .codex;
     if (std.ascii.eqlIgnoreCase(value, "grok")) return .grok;
     if (std.ascii.eqlIgnoreCase(value, "google")) return .google;
+    if (std.ascii.eqlIgnoreCase(value, "opencode-go")) return .opencode_go;
     configured_provider.validate_id(value) catch return null;
     return configured_with_name(value);
 }
@@ -237,11 +240,12 @@ pub fn authorizesCredential(provider: ProviderId, source: ?types.CredentialSourc
     const selected = source orelse return false;
     if (selected == .host_managed) return true;
     return switch (provider) {
-        .gateway => selected != .chatgpt_subscription and selected != .grok_subscription and selected != .gemini_api_key and selected != .google_subscription and selected != .configured,
+        .gateway => selected != .chatgpt_subscription and selected != .grok_subscription and selected != .gemini_api_key and selected != .google_subscription and selected != .opencode_api_key and selected != .configured,
         .configured => selected == .configured,
         .codex => selected == .chatgpt_subscription,
         .grok => selected == .grok_subscription,
         .google => selected == .gemini_api_key or selected == .google_subscription,
+        .opencode_go => selected == .opencode_api_key,
     };
 }
 

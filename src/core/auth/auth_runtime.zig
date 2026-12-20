@@ -2887,6 +2887,7 @@ fn connectionActions(id: model_provider.ProviderId) []const AcquisitionAction {
         .google => &.{ .google_login, .gemini_api_key },
         .codex => &.{.chatgpt_login},
         .grok => &.{.grok_login},
+        .opencode_go => &.{},
         .configured => &.{},
     };
 }
@@ -3058,6 +3059,7 @@ pub const StatusSnapshot = struct {
                 .cli => "Sign in to your Google AI Ultra plan with fx login google.",
                 .interactive => "Sign in to your Google AI Ultra plan with /provider google plan.",
             },
+            .opencode_api_key => "OPENCODE_API_KEY is selected but unavailable. Set OPENCODE_API_KEY before starting fx; no other credential was selected.",
             .host_managed => automatic_help,
             .configured => profile_paths.displayText(configured_missing_help),
         };

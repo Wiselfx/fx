@@ -663,6 +663,7 @@ pub fn Runtime(comptime App: type) type {
                         .codex => credentials.missing_chatgpt_interactive_credential_message,
                         .grok => credentials.missing_grok_interactive_credential_message,
                         .google => credentials.missingGoogleInteractiveMessage(app.alloc),
+                        .opencode_go => credentials.missing_opencode_interactive_credential_message,
                         .configured => profile_paths.displayText("Configured provider authentication is unavailable. Check the connection's auth in ~/.fx/settings.json."),
                     },
                 }, true),
@@ -2910,7 +2911,7 @@ pub fn Runtime(comptime App: type) type {
                             prepareApiKeyInputBoundary(app);
                             app.auth.openGoogleApiKeyPicker(app.alloc);
                         },
-                        .gateway, .configured => {},
+                        .gateway, .configured, .opencode_go => {},
                     }
                 }
                 if (target == .gateway or !request.allow_login) {
@@ -3930,6 +3931,7 @@ pub fn Runtime(comptime App: type) type {
                 .ai_gateway_api_key,
                 .stored_key,
                 .gemini_api_key,
+                .opencode_api_key,
                 .host_managed,
                 .configured,
                 => {},
@@ -4060,7 +4062,7 @@ pub fn Runtime(comptime App: type) type {
                 .chatgpt_subscription => .codex,
                 .grok_subscription => .grok,
                 .google_subscription => .google,
-                .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .host_managed, .configured => null,
+                .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .opencode_api_key, .host_managed, .configured => null,
             };
         }
 
@@ -4201,7 +4203,7 @@ pub fn Runtime(comptime App: type) type {
                 .chatgpt_subscription => try beginChatGptSignIn(app, agent),
                 .grok_subscription => try beginGrokSignIn(app, agent),
                 .google_subscription => try beginGoogleSignIn(app, agent),
-                .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .host_managed, .configured => false,
+                .vercel_oidc_token, .ai_gateway_api_key, .stored_key, .gemini_api_key, .opencode_api_key, .host_managed, .configured => false,
             };
             return if (opened) .opened else .none;
         }
