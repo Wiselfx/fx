@@ -790,6 +790,7 @@ pub fn Runtime(comptime App: type) type {
                 switch (target) {
                     .gateway => app.auth.openApiKeyPickerInline(app.alloc),
                     .google => app.auth.openGoogleApiKeyPickerInline(app.alloc),
+                    .opencode_go => app.auth.openOpencodeApiKeyPickerInline(app.alloc),
                 }
             }
             errdefer if (stage == .api_key) app.auth.cancelInlineApiKeyEntry(app.alloc);

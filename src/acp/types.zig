@@ -386,6 +386,9 @@ const AgentCapabilities = struct {
     /// Explicit Google terminal auth methods offered for local Google sessions
     /// to clients that support terminal auth.
     google_login: GoogleLoginMethods = .none,
+    /// The OpenCode Go API key terminal auth method, offered for a local
+    /// OpenCode Go session to clients that support terminal auth.
+    opencode_login: bool = false,
     session_usage: bool = false,
 };
 
@@ -395,6 +398,7 @@ const AgentCapabilities = struct {
 pub const terminal_auth_method_id = "terminal-login";
 pub const google_plan_auth_method_id = "google";
 pub const google_api_key_auth_method_id = "google-api-key";
+pub const opencode_api_key_auth_method_id = "opencode-go-api-key";
 
 pub fn writeInitializeResponse(w: *std.Io.Writer, capabilities: AgentCapabilities) !void {
     const mcp_servers = if (capabilities.mcp_servers) "true" else "false";
@@ -426,6 +430,10 @@ pub fn writeInitializeResponse(w: *std.Io.Writer, capabilities: AgentCapabilitie
         );
         try w.writeAll(
             \\{"type":"terminal","id":"google-api-key","name":"Gemini API key","args":["login","google","--api-key"]}]
+        );
+    } else if (capabilities.opencode_login) {
+        try w.writeAll(
+            \\[{"type":"terminal","id":"opencode-go-api-key","name":"OpenCode Go API key","args":["login","opencode-go","--api-key"]}]
         );
     } else if (capabilities.terminal_auth) {
         try w.writeAll("[{\"id\":\"");

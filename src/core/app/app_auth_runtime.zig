@@ -22,6 +22,7 @@ const builtin_commands = @import("../../builtins/commands.zig");
 const cli_flags = @import("../cli/cli_flags.zig");
 const chatgpt_oauth = @import("../auth/chatgpt_oauth.zig");
 const gemini_api_key = @import("../auth/gemini_api_key.zig");
+const opencode_api_key = @import("../auth/opencode_api_key.zig");
 const google_oauth = @import("../auth/google_oauth.zig");
 const grok_oauth = @import("../auth/grok_oauth.zig");
 const text_utils = @import("../shared/text_utils.zig");
@@ -796,6 +797,7 @@ pub fn Runtime(comptime App: type) type {
             }
             defer if (hold_turn_start) agent.worker.releaseTurnStartHold();
             if (logout_provider == .google) return logoutGoogleWithOptions(app, agent, logout_args.disconnect);
+            if (logout_provider == .opencode_go) return logoutOpencode(app, agent);
             if (logout_provider == .grok) return logoutGrok(app, agent);
             if (logout_provider == .codex) return logoutCodex(app, agent);
             return logoutFxLogin(app);
@@ -803,6 +805,30 @@ pub fn Runtime(comptime App: type) type {
 
         fn logoutGoogle(app: *App, agent: *AppAgent) !void {
             return logoutGoogleWithOptions(app, agent, false);
+        }
+
+        fn logoutOpencode(app: *App, agent: *AppAgent) !void {
+            var key_delete_failed = false;
+            const key_deleted = opencode_api_key.delete(app.alloc) catch blk: {
+                key_delete_failed = true;
+                break :blk false;
+            };
+            if (key_delete_failed) {
+                try writeAuthNotice(app, .{
+                    .topic = "auth",
+                    .tone = .@"error",
+                    .body = "Could not durably remove saved OpenCode Go API key. The current source is unchanged.",
+                });
+                return;
+            }
+            const changed = try app.auth.reselectByPrecedence(app.alloc);
+            applyCredentialChange(app, changed);
+            if (key_deleted) {
+                try writeAuthNotice(app, .{ .topic = "auth", .tone = .neutral, .body = "Signed out of OpenCode Go." });
+            } else {
+                try writeAuthNotice(app, .{ .topic = "auth", .tone = .neutral, .body = "No OpenCode Go API key found." });
+            }
+            try reconcileSubscriptionLogout(app, agent, .opencode_go);
         }
 
         fn logoutGoogleWithOptions(app: *App, agent: *AppAgent, disconnect: bool) !void {
@@ -1435,6 +1461,18 @@ pub fn Runtime(comptime App: type) type {
                         prepareApiKeyInputBoundary(app);
                         app.auth.openGoogleApiKeyPickerFromRoot(app.alloc);
                     },
+                    .opencode_api_key => {
+                        if (comptime !runtime_profile.allows(App, .native_auth)) {
+                            try app.writeDomainNotice(.{
+                                .topic = "auth",
+                                .tone = .warning,
+                                .body = "API key setup is unavailable in this WASM session.",
+                            }, true);
+                            return;
+                        }
+                        prepareApiKeyInputBoundary(app);
+                        app.auth.openOpencodeApiKeyPickerFromRoot(app.alloc);
+                    },
                     .setup => {
                         if (comptime !runtime_profile.allows(App, .native_auth)) {
                             try app.writeDomainNotice(.{
@@ -1798,6 +1836,7 @@ pub fn Runtime(comptime App: type) type {
             const asked = keySaveContext(app, agent) orelse return null;
             const switch_provider = switch (target) {
                 .google => true,
+                .opencode_go => true,
                 .gateway => if (comptime provider_picker_runtime.supported(App)) app.input_runtime.picker.key_field_open else false,
             };
             return .{ .asked = asked, .switch_provider = switch_provider };
@@ -1966,6 +2005,49 @@ pub fn Runtime(comptime App: type) type {
                     const body = try app.alloc.print(
                         "Saved the Gemini API key to {s}, but could not make it active.",
                         .{gemini_api_key.backendLabel()},
+                    );
+                    defer app.alloc.free(body);
+                    try app.writeDomainNotice(.{
+                        .topic = "auth",
+                        .tone = .warning,
+                        .body = body,
+                    }, true);
+                },
+                .opencode_saved => |saved| {
+                    if (!saved.adopted) return writeKeyStoredOnlyNotice(app, "Saved the OpenCode Go API key to {s}.", opencode_api_key.backendLabel());
+                    try app.writeDomainNotice(.{
+                        .topic = "auth",
+                        .tone = .neutral,
+                        .body = "OpenCode Go API key saved.",
+                    }, true);
+                    rememberCredentialSource(app, .opencode_api_key);
+                    if (keySaveSwitchesTo(app, agent, saved, .opencode_go)) {
+                        try switchProviderWithPreferredSource(app, agent, .opencode_go, false, .manual, .opencode_api_key);
+                    } else {
+                        applyCredentialChange(app, saved.changed);
+                    }
+                },
+                .opencode_store_unsupported_for_keychain => try app.writeDomainNotice(.{
+                    .topic = "auth",
+                    .tone = .@"error",
+                    .body = credentials.keychain_opencode_key_unsupported_message,
+                }, true),
+                .opencode_store_failed => {
+                    const body = try app.alloc.print(
+                        "Could not save the OpenCode Go API key to {s}. Nothing was stored.",
+                        .{opencode_api_key.backendLabel()},
+                    );
+                    defer app.alloc.free(body);
+                    try app.writeDomainNotice(.{
+                        .topic = "auth",
+                        .tone = .@"error",
+                        .body = body,
+                    }, true);
+                },
+                .opencode_reload_failed => {
+                    const body = try app.alloc.print(
+                        "Saved the OpenCode Go API key to {s}, but could not make it active.",
+                        .{opencode_api_key.backendLabel()},
                     );
                     defer app.alloc.free(body);
                     try app.writeDomainNotice(.{

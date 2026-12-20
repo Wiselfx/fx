@@ -6,6 +6,8 @@ const host_openai_codex = @import("gateway/host_openai_codex.zig");
 const openai_codex = @import("gateway/openai_codex.zig");
 const host_xai_grok = @import("gateway/host_xai_grok.zig");
 const host_google_gemini = @import("gateway/host_google_gemini.zig");
+const host_opencode_go = @import("gateway/host_opencode_go.zig");
+const opencode_go = @import("gateway/opencode_go.zig");
 const google_gemini = @import("gateway/google_gemini.zig");
 const host_chat_completions = @import("gateway/host_chat_completions.zig");
 const model_provider = @import("core/config/model_provider.zig");
@@ -114,6 +116,7 @@ const js_host_gateway_provider = gateway_provider.Provider{
 };
 
 const codex_context = host_openai_codex.Context{ .transport = js_host_stream_provider.transport };
+const opencode_context = host_opencode_go.Context{ .transport = js_host_stream_provider.transport };
 // Mutable: it remembers the Grok client version between requests.
 var grok_context = host_xai_grok.Context{ .transport = js_host_stream_provider.transport };
 
@@ -145,6 +148,13 @@ const js_host_provider_set = set: {
         .capabilities = google_gemini.bundle_capabilities,
         .presentation = provider_catalog.find(.google),
         .model_catalog = host_google_gemini.model_catalog_provider,
+    };
+    providers.opencode_go = .{
+        .presentation = provider_catalog.find(.opencode_go),
+        .title_model = opencode_go.title_model,
+        .fallback_model_capabilities_fn = opencode_go.lookupCapabilities,
+        .agent_stream = host_opencode_go.provider(@constCast(&opencode_context)),
+        .model_catalog = host_opencode_go.model_catalog_provider,
     };
     break :set providers;
 };

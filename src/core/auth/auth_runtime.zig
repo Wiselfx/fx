@@ -7,6 +7,7 @@ const credentials = @import("credentials.zig");
 const gateway_endpoint = @import("../gateway_endpoint/gateway_endpoint.zig");
 const chatgpt_oauth = @import("chatgpt_oauth.zig");
 const gemini_api_key = @import("gemini_api_key.zig");
+const opencode_api_key = @import("opencode_api_key.zig");
 const google_oauth = @import("google_oauth.zig");
 const grok_oauth = @import("grok_oauth.zig");
 const host = @import("../hosts/host.zig");
@@ -915,6 +916,7 @@ test "a cancelled credential load is never a failure in prepareResolvedCredentia
 pub const ApiKeyTarget = enum {
     gateway,
     google,
+    opencode_go,
 };
 
 pub const AcquisitionAction = enum {
@@ -924,6 +926,7 @@ pub const AcquisitionAction = enum {
     grok_login,
     google_login,
     gemini_api_key,
+    opencode_api_key,
     setup,
     change_team,
     switch_credential,
@@ -969,6 +972,10 @@ pub const ApiKeySaveResult = union(enum) {
     gemini_store_unsupported_for_keychain,
     gemini_store_failed,
     gemini_reload_failed,
+    opencode_saved: SavedApiKey,
+    opencode_store_unsupported_for_keychain,
+    opencode_store_failed,
+    opencode_reload_failed,
 };
 
 /// What a key save is checked against when it lands. `choice_generation`
@@ -1019,10 +1026,14 @@ const ApiKeySaveOutcome = union(enum) {
     gemini_store_failed,
     gemini_reload_failed,
     gemini_loaded: credentials.Credential,
+    opencode_store_unsupported_for_keychain,
+    opencode_store_failed,
+    opencode_reload_failed,
+    opencode_loaded: credentials.Credential,
 
     pub fn deinit(self: *ApiKeySaveOutcome, alloc: Allocator) void {
         switch (self.*) {
-            .loaded, .gemini_loaded => |*credential| credential.deinit(alloc),
+            .loaded, .gemini_loaded, .opencode_loaded => |*credential| credential.deinit(alloc),
             else => {},
         }
         self.* = .reload_failed;
@@ -1035,6 +1046,7 @@ const ApiKeySaveDeps = struct {
     validator: api_key_validator.Provider = api_key_validator.unavailable_provider,
     store: StoredKeyStoreFn = storeUnavailableSecret,
     store_gemini: StoredKeyStoreFn = storeGeminiSecret,
+    store_opencode: StoredKeyStoreFn = storeOpencodeSecret,
     loader: CredentialLoaderFn = loadCredentialSource,
 };
 
@@ -1086,6 +1098,24 @@ fn performApiKeySave(alloc: Allocator, key: []const u8, deps: ApiKeySaveDeps) Ap
                 return .gemini_reload_failed;
             }
             return .{ .gemini_loaded = credential };
+        },
+        .opencode_go => {
+            deps.store_opencode(deps.ctx, alloc, key) catch |err| {
+                debug_trace.logf("auth", "opencode api key save failed step=store err={s}", .{@errorName(err)});
+                if (err == error.StoredKeyUnsupportedForKeychain) return .opencode_store_unsupported_for_keychain;
+                return .opencode_store_failed;
+            };
+            const loaded = deps.loader(deps.ctx, alloc, .opencode_api_key) catch |err| {
+                debug_trace.logf("auth", "opencode api key save failed step=reload err={s}", .{@errorName(err)});
+                return .opencode_reload_failed;
+            };
+            const credential = loaded orelse return .opencode_reload_failed;
+            if (credential.source != .opencode_api_key) {
+                var wrong = credential;
+                wrong.deinit(alloc);
+                return .opencode_reload_failed;
+            }
+            return .{ .opencode_loaded = credential };
         },
     }
 }
@@ -2814,6 +2844,7 @@ pub const PickerView = struct {
                 .grok_login => "Sign in with Grok",
                 .google_login => self.googlePlanLabel(),
                 .gemini_api_key => "Gemini API key",
+                .opencode_api_key => "OpenCode Go API key",
                 .setup => if (self.include_skip) "Add an API key" else "API key",
                 .change_team => "Change team",
                 .switch_credential => "Switch credential",
@@ -2838,6 +2869,7 @@ pub const PickerView = struct {
                 .grok_login => if (self.available_sources.contains(.grok_subscription)) "connected" else "",
                 .google_login => if (self.available_sources.contains(.google_subscription)) "connected" else "",
                 .gemini_api_key => if (self.available_sources.contains(.gemini_api_key)) "connected" else "",
+                .opencode_api_key => if (self.available_sources.contains(.opencode_api_key)) "connected" else "",
                 .setup, .switch_credential, .switch_provider => "",
                 .automatic => "use the first available source",
                 .change_team => if (self.team_list_loading)
@@ -2864,7 +2896,8 @@ pub const PickerView = struct {
                 (action != .chatgpt_login or !host_target.is_wasm) and
                 (action != .grok_login or !host_target.is_wasm) and
                 (action != .google_login or !host_target.is_wasm) and
-                (action != .gemini_api_key or !host_target.is_wasm),
+                (action != .gemini_api_key or !host_target.is_wasm) and
+                (action != .opencode_api_key or !host_target.is_wasm),
             .provider, .source, .team => true,
         };
     }
@@ -2887,7 +2920,7 @@ fn connectionActions(id: model_provider.ProviderId) []const AcquisitionAction {
         .google => &.{ .google_login, .gemini_api_key },
         .codex => &.{.chatgpt_login},
         .grok => &.{.grok_login},
-        .opencode_go => &.{},
+        .opencode_go => &.{.opencode_api_key},
         .configured => &.{},
     };
 }
@@ -4307,6 +4340,18 @@ pub const Runtime = struct {
         self.openApiKeyPickerWithOptions(alloc, false, true, .google);
     }
 
+    pub fn openOpencodeApiKeyPicker(self: *Self, alloc: Allocator) void {
+        self.openApiKeyPickerWithOptions(alloc, false, false, .opencode_go);
+    }
+
+    pub fn openOpencodeApiKeyPickerFromRoot(self: *Self, alloc: Allocator) void {
+        self.openApiKeyPickerWithOptions(alloc, true, false, .opencode_go);
+    }
+
+    pub fn openOpencodeApiKeyPickerInline(self: *Self, alloc: Allocator) void {
+        self.openApiKeyPickerWithOptions(alloc, false, true, .opencode_go);
+    }
+
     fn openApiKeyPickerWithOptions(
         self: *Self,
         alloc: Allocator,
@@ -4629,7 +4674,7 @@ pub const Runtime = struct {
 
         const returns_to_root = self.api_key_returns_to_root;
         const target = deps.target;
-        const action: AcquisitionAction = if (target == .google) .gemini_api_key else .setup;
+        const action: AcquisitionAction = if (target == .google) .gemini_api_key else if (target == .opencode_go) .opencode_api_key else .setup;
         self.exitApiKeyStage(alloc, .saved);
         if (returns_to_root) self.activatePicker() else self.picker_active = false;
         if (!returns_to_root or self.picker_include_skip) {
@@ -4679,6 +4724,9 @@ pub const Runtime = struct {
             .gemini_store_unsupported_for_keychain => .gemini_store_unsupported_for_keychain,
             .gemini_store_failed => .gemini_store_failed,
             .gemini_reload_failed => .gemini_reload_failed,
+            .opencode_store_unsupported_for_keychain => .opencode_store_unsupported_for_keychain,
+            .opencode_store_failed => .opencode_store_failed,
+            .opencode_reload_failed => .opencode_reload_failed,
             .loaded => |*credential| blk: {
                 var owned = credential.*;
                 outcome = .reload_failed;
@@ -4701,6 +4749,19 @@ pub const Runtime = struct {
                     break :blk .{ .gemini_saved = .{ .adopted = false } };
                 }
                 break :blk .{ .gemini_saved = .{
+                    .changed = self.adoptCredential(alloc, &owned),
+                    .switch_provider = switch_provider,
+                } };
+            },
+            .opencode_loaded => |*credential| blk: {
+                var owned = credential.*;
+                outcome = .opencode_reload_failed;
+                defer owned.deinit(alloc);
+                if (!current) {
+                    debug_trace.logf("auth", "api key save stored the key only reason={t}", .{staleness});
+                    break :blk .{ .opencode_saved = .{ .adopted = false } };
+                }
+                break :blk .{ .opencode_saved = .{
                     .changed = self.adoptCredential(alloc, &owned),
                     .switch_provider = switch_provider,
                 } };
@@ -4799,7 +4860,7 @@ pub const Runtime = struct {
         if (stage == .api_key) {
             const returns_to_root = self.api_key_returns_to_root;
             const target = self.api_key_target;
-            const action: AcquisitionAction = if (target == .google) .gemini_api_key else .setup;
+            const action: AcquisitionAction = if (target == .google) .gemini_api_key else if (target == .opencode_go) .opencode_api_key else .setup;
             self.exitApiKeyStage(alloc, .cancel);
             if (!returns_to_root) {
                 self.picker_active = false;
@@ -4860,7 +4921,7 @@ pub const Runtime = struct {
             .connections => switch (selected) {
                 .action => |action| switch (action) {
                     .login, .chatgpt_login, .grok_login, .google_login => self.closePicker(alloc),
-                    .gemini_api_key, .setup => {},
+                    .gemini_api_key, .opencode_api_key, .setup => {},
                     .connections,
                     .change_team,
                     .switch_credential,
@@ -4888,7 +4949,7 @@ pub const Runtime = struct {
                         self.openSwitchCredentialPicker(alloc);
                         return null;
                     },
-                    .gemini_api_key, .setup => {},
+                    .gemini_api_key, .opencode_api_key, .setup => {},
                     // Only reachable from the switch screen, never the root.
                     .automatic => unreachable,
                     .login, .chatgpt_login, .grok_login, .google_login => self.closePicker(alloc),
@@ -5660,6 +5721,10 @@ fn storeRuntimeSecret(raw: ?*anyopaque, alloc: Allocator, value: []const u8) !vo
 
 fn storeGeminiSecret(_: ?*anyopaque, alloc: Allocator, value: []const u8) !void {
     return gemini_api_key.save(alloc, value);
+}
+
+fn storeOpencodeSecret(_: ?*anyopaque, alloc: Allocator, value: []const u8) !void {
+    return opencode_api_key.save(alloc, value);
 }
 
 fn storeUnavailableSecret(_: ?*anyopaque, _: Allocator, _: []const u8) !void {
@@ -9672,6 +9737,10 @@ fn apiKeySaveResultForTest(outcome: ApiKeySaveOutcome) ApiKeySaveResult {
         .gemini_store_unsupported_for_keychain => .gemini_store_unsupported_for_keychain,
         .gemini_store_failed => .gemini_store_failed,
         .gemini_reload_failed => .gemini_reload_failed,
+        .opencode_loaded => .{ .opencode_saved = .{ .changed = true } },
+        .opencode_store_unsupported_for_keychain => .opencode_store_unsupported_for_keychain,
+        .opencode_store_failed => .opencode_store_failed,
+        .opencode_reload_failed => .opencode_reload_failed,
     };
 }
 

@@ -5111,6 +5111,7 @@ fn handleInitialize(state: *ServerState, alloc: Allocator, msg: *jsonrpc.Message
         // login fx runs in a terminal would change nothing for it.
         .terminal_auth = request.client_terminal_auth and state.cfg.auth_mode != .host_managed,
         .google_login = googleLoginMethods(state, request.client_terminal_auth),
+        .opencode_login = request.client_terminal_auth and localOpencodeTerminalAuth(state),
     });
     try state.writer.writeResponse(alloc, msg.id, out.writer.buffered());
 }
@@ -5146,12 +5147,22 @@ fn localGoogleTerminalAuth(state: *const ServerState) bool {
         !host_target.is_wasm;
 }
 
+fn localOpencodeTerminalAuth(state: *const ServerState) bool {
+    return state.provider == .opencode_go and
+        state.cfg.auth_mode == .local and
+        !state.cfg.minimalKernel() and
+        !host_target.is_wasm;
+}
+
 fn googleLoginMethods(state: *const ServerState, client_terminal_auth: bool) acp_types.GoogleLoginMethods {
     if (!client_terminal_auth or !localGoogleTerminalAuth(state)) return .none;
     return if (google_oauth.clientConfigured()) .plan_and_key else .key_only;
 }
 
 fn acceptedAuthMethod(state: *const ServerState, method_id: []const u8) bool {
+    if (localOpencodeTerminalAuth(state)) {
+        if (std.mem.eql(u8, method_id, acp_types.opencode_api_key_auth_method_id)) return true;
+    }
     if (localGoogleTerminalAuth(state)) {
         if (std.mem.eql(u8, method_id, acp_types.google_api_key_auth_method_id)) return true;
         return google_oauth.clientConfigured() and std.mem.eql(u8, method_id, acp_types.google_plan_auth_method_id);

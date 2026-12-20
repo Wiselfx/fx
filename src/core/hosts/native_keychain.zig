@@ -80,6 +80,7 @@ const FindGenericPasswordFn = *const fn (
 
 const service_name = "FX_AI_GATEWAY_API_KEY";
 const gemini_api_key_service_name = "FX_GEMINI_API_KEY";
+const opencode_api_key_service_name = "FX_OPENCODE_API_KEY";
 /// The sign-in credentials the MCP engine hands fx to keep, a different format.
 /// Not `FX_MCP_OAUTH_CREDENTIALS_V2`: fx builds that still run read and
 /// rewrite that item (`mcp_host/credentials.zig` says why).
@@ -180,7 +181,7 @@ fn requireKeychainAllowed() Error!void {
 
 fn effectiveServiceName(comptime prod_name: []const u8) []const u8 {
     if (comptime !builtin.is_test) return prod_name;
-    if (comptime std.mem.eql(u8, prod_name, service_name) or std.mem.eql(u8, prod_name, gemini_api_key_service_name)) {
+    if (comptime std.mem.eql(u8, prod_name, service_name) or std.mem.eql(u8, prod_name, gemini_api_key_service_name) or std.mem.eql(u8, prod_name, opencode_api_key_service_name)) {
         return test_service_name;
     }
     return test_mcp_service;
@@ -285,6 +286,11 @@ pub fn loadGeminiApiKey(alloc: std.mem.Allocator) !?[]u8 {
     return loadFromService(alloc, effectiveServiceName(gemini_api_key_service_name));
 }
 
+/// Caller owns the returned slice and must zero and free it via `secret.zeroAndFree`.
+pub fn loadOpencodeApiKey(alloc: std.mem.Allocator) !?[]u8 {
+    return loadFromService(alloc, effectiveServiceName(opencode_api_key_service_name));
+}
+
 /// Checks Keychain metadata only. It never asks Security.framework for the
 /// secret value and never spawns the `security` command-line tool.
 pub fn contains() Error!host.SecretStorePresence {
@@ -293,6 +299,10 @@ pub fn contains() Error!host.SecretStorePresence {
 
 pub fn geminiApiKeyPresence() Error!host.SecretStorePresence {
     return containsService(effectiveServiceName(gemini_api_key_service_name));
+}
+
+pub fn opencodeApiKeyPresence() Error!host.SecretStorePresence {
+    return containsService(effectiveServiceName(opencode_api_key_service_name));
 }
 
 pub fn oauthSessionPresence() Error!host.SecretStorePresence {
@@ -551,6 +561,18 @@ fn geminiStoreArgv(account: []const u8) [8][]const u8 {
     return .{ "/usr/bin/security", "add-generic-password", "-a", account, "-s", effectiveServiceName(gemini_api_key_service_name), "-U", "-w" };
 }
 
+/// The OpenCode API key item, prompted the same way as `storeInteractive`.
+pub fn storeOpencodeApiKeyInteractive() Error!void {
+    try requireKeychainAllowed();
+
+    var account_buf: AccountBuffer = undefined;
+    return runInteractiveStore(opencodeStoreArgv(try accountName(&account_buf)));
+}
+
+fn opencodeStoreArgv(account: []const u8) [8][]const u8 {
+    return .{ "/usr/bin/security", "add-generic-password", "-a", account, "-s", effectiveServiceName(opencode_api_key_service_name), "-U", "-w" };
+}
+
 fn runInteractiveStore(argv: [8][]const u8) Error!void {
     const keychain = KeychainChild.begin();
     defer keychain.end();
@@ -584,6 +606,18 @@ pub fn storeGeminiApiKey(value: []const u8) Error!void {
 
 pub fn deleteGeminiApiKey(alloc: std.mem.Allocator) Error!bool {
     return deleteServiceItem(alloc, effectiveServiceName(gemini_api_key_service_name));
+}
+
+pub fn storeOpencodeApiKey(value: []const u8) Error!void {
+    try requireKeychainAllowed();
+    try validatePromptValue(value);
+
+    if (comptime builtin.target.os.tag == .macos) return storeValueMac(effectiveServiceName(opencode_api_key_service_name), value);
+    return error.UnsupportedPlatform;
+}
+
+pub fn deleteOpencodeApiKey(alloc: std.mem.Allocator) Error!bool {
+    return deleteServiceItem(alloc, effectiveServiceName(opencode_api_key_service_name));
 }
 
 pub fn storeOAuthSession(value: []const u8) Error!void {

@@ -20,6 +20,8 @@ const host_openai_codex = @import("gateway/host_openai_codex.zig");
 const openai_codex = @import("gateway/openai_codex.zig");
 const host_xai_grok = @import("gateway/host_xai_grok.zig");
 const host_google_gemini = @import("gateway/host_google_gemini.zig");
+const host_opencode_go = @import("gateway/host_opencode_go.zig");
+const opencode_go = @import("gateway/opencode_go.zig");
 const google_gemini = @import("gateway/google_gemini.zig");
 const host_chat_completions = @import("gateway/host_chat_completions.zig");
 const configured_provider = @import("core/config/configured_provider.zig");
@@ -695,6 +697,7 @@ const Runtime = struct {
     codex_context: host_openai_codex.Context = undefined,
     grok_context: host_xai_grok.Context = undefined,
     google_context: host_google_gemini.Context = undefined,
+    opencode_context: host_opencode_go.Context = undefined,
     /// The app's configured provider, when `provider` names one.
     custom_context: ?host_chat_completions.Context = null,
     input: InputQueue = .{},
@@ -765,6 +768,13 @@ const Runtime = struct {
             .presentation = provider_catalog.find(.google),
             .agent_stream = bridgeBound(host_google_gemini.provider(&self.google_context)),
             .model_catalog = host_google_gemini.model_catalog_provider,
+        };
+        providers.opencode_go = .{
+            .presentation = provider_catalog.find(.opencode_go),
+            .title_model = opencode_go.title_model,
+            .fallback_model_capabilities_fn = opencode_go.lookupCapabilities,
+            .agent_stream = bridgeBound(host_opencode_go.provider(&self.opencode_context)),
+            .model_catalog = host_opencode_go.model_catalog_provider,
         };
         if (self.custom_context) |*context| {
             providers.configured_fn = configuredBridgeBundle;
@@ -1152,6 +1162,7 @@ fn createRuntime(env: c.napi_env, options: c.napi_value) CreateError!*Runtime {
         .retry_after_fn = FetchBridge.retryAfterFn,
     });
     runtime.codex_context = .{ .transport = runtime.stream_context.transport };
+    runtime.opencode_context = .{ .transport = runtime.stream_context.transport };
     runtime.grok_context = .{ .transport = runtime.stream_context.transport };
     runtime.google_context = .{
         .transport = runtime.stream_context.transport,

@@ -114,7 +114,7 @@ pub const Timeouts = struct {
 };
 
 /// One effort level a model offers, and the request fields that choose it.
-const EffortLevel = struct {
+pub const EffortLevel = struct {
     name: []const u8,
     fields: request_fragment.Fragment,
 };

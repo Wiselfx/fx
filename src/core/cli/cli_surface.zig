@@ -690,6 +690,8 @@ const RunDeps = struct {
     pick_login_provider: PickLoginProviderFn = pickLoginProviderDefault,
     store_gemini_interactive: StoreGeminiInteractiveFn = storeGeminiInteractiveDefault,
     store_gemini_key: StoreGeminiKeyFn = storeGeminiKeyDefault,
+    store_opencode_interactive: StoreGeminiInteractiveFn = storeOpencodeInteractiveDefault,
+    store_opencode_key: StoreGeminiKeyFn = storeOpencodeKeyDefault,
     stdout_is_tty: ?bool = null,
 };
 
@@ -3789,12 +3791,13 @@ fn acpLoginArgs(alloc: Allocator, rest: []const [:0]const u8) Allocator.Error!?[
     const start = prefix.index;
     if (start == rest.len or !std.mem.eql(u8, rest[start], "login")) return null;
     const login_rest = rest[start + 1 ..];
-    const is_google_method = if (login_rest.len == 0)
-        false
+    const method_provider: ?model_provider.ProviderId = if (login_rest.len == 0)
+        null
     else blk: {
         const login = parseLoginArgs(login_rest) catch return null;
-        if ((login.provider orelse return null) != .google) return null;
-        break :blk true;
+        const provider = login.provider orelse return null;
+        if (provider != .google and provider != .opencode_go) return null;
+        break :blk provider;
     };
     var bad: ?BadAgentValue = null;
     var acp_opts = parseAcpArgs(alloc, rest[0..start], &bad) catch |err| switch (err) {
@@ -3802,7 +3805,7 @@ fn acpLoginArgs(alloc: Allocator, rest: []const [:0]const u8) Allocator.Error!?[
         else => return null,
     };
     defer acp_opts.deinit(alloc);
-    if (is_google_method) if (acp_opts.agent.provider) |provider| if (provider != .google) return null;
+    if (method_provider) |method| if (acp_opts.agent.provider) |provider| if (!provider.eql(method)) return null;
     return login_rest;
 }
 
@@ -4076,6 +4079,14 @@ fn storeGeminiKeyDefault(_: ?*anyopaque, alloc: Allocator, value: []const u8) ho
     return gemini_api_key.save(alloc, value);
 }
 
+fn storeOpencodeInteractiveDefault(_: ?*anyopaque) host.SecretStoreWriteError!bool {
+    return opencode_api_key.storeInteractive();
+}
+
+fn storeOpencodeKeyDefault(_: ?*anyopaque, alloc: Allocator, value: []const u8) host.SecretStoreWriteError!void {
+    return opencode_api_key.save(alloc, value);
+}
+
 /// Reads a Gemini API key with the same choice as the AI Gateway paste: the
 /// Keychain prompt when it stores the key, otherwise the hidden input here.
 fn runGeminiPasteSetup(alloc: Allocator, deps: RunDeps, command: []const u8) !bool {
@@ -4147,26 +4158,35 @@ fn runOpencodePasteSetup(alloc: Allocator, deps: RunDeps, command: []const u8) !
         return false;
     }
     try writeStderr(deps, "Paste OpenCode Go API key (input hidden): ");
-    const key = deps.read_masked_key(
-        deps.setup_ctx,
-        alloc,
-        deps.write_stderr,
-        deps.stderr_ctx,
-    ) catch |err| {
+    const stored_interactively = deps.store_opencode_interactive(deps.setup_ctx) catch |err| {
         if (isTerminalOrOutputGone(err)) return err;
         try writeStderr(deps, "\n");
         try writePasteFailure(alloc, deps, command, "API key was not saved");
         return false;
     };
-    defer secret.zeroAndFree(alloc, key);
-    try writeStderr(deps, "\n");
-    opencode_api_key.save(alloc, key) catch |err| {
-        if (isTerminalOrOutputGone(err)) return err;
-        var buffer: [store_file.fix_text_bytes]u8 = undefined;
-        try writeKeyNotSaved(alloc, deps, command, opencode_api_key.refusalText(&buffer));
-        return false;
-    };
-    const message = try alloc.print("Saved OpenCode Go API key to {s}.\n", .{opencode_api_key.backend_label});
+    if (!stored_interactively) {
+        const key = deps.read_masked_key(
+            deps.setup_ctx,
+            alloc,
+            deps.write_stderr,
+            deps.stderr_ctx,
+        ) catch |err| {
+            if (isTerminalOrOutputGone(err)) return err;
+            try writeStderr(deps, "\n");
+            try writePasteFailure(alloc, deps, command, "API key was not saved");
+            return false;
+        };
+        defer secret.zeroAndFree(alloc, key);
+        try writeStderr(deps, "\n");
+        deps.store_opencode_key(deps.setup_ctx, alloc, key) catch |err| {
+            if (isTerminalOrOutputGone(err)) return err;
+            var buffer: [store_file.fix_text_bytes]u8 = undefined;
+            try writeKeyNotSaved(alloc, deps, command, opencode_api_key.refusalText(&buffer));
+            return false;
+        };
+    }
+    const label = if (stored_interactively) opencode_api_key.keychain_label else opencode_api_key.backendLabel();
+    const message = try alloc.print("Saved OpenCode Go API key to {s}.\n", .{label});
     defer alloc.free(message);
     try writeStdout(deps, message);
     return true;

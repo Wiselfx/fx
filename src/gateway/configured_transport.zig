@@ -305,7 +305,24 @@ fn post(
     defer if (authorization) |value| secret.zeroAndFree(alloc, value);
     var uri = try std.Uri.parse(url);
     uri.scheme = if (std.ascii.eqlIgnoreCase(uri.scheme, "https")) "https" else if (std.ascii.eqlIgnoreCase(uri.scheme, "http")) "http" else return error.UnsupportedUriScheme;
-    const extra = try std.mem.concat(alloc, std.http.Header, &.{ &.{.{ .name = "accept", .value = "text/event-stream" }}, headers.list });
+    const session_header: ?std.http.Header = blk: {
+        // OpenCode Go requires the session header and carries the session id
+        // so its backends can stick a conversation to one node, as Pi sends
+        // it. One-shot side requests (reviewer) hold no session id; they
+        // send a fixed one.
+        if (!std.mem.eql(u8, definition.id, "opencode-go")) break :blk null;
+        const fallback = "fx-opencode-go";
+        const session_id = request.session_id orelse fallback;
+        if (session_id.len == 0) break :blk std.http.Header{ .name = "x-opencode-session", .value = fallback };
+        for (session_id) |byte| {
+            if (byte <= 0x20 or byte >= 0x7f) break :blk std.http.Header{ .name = "x-opencode-session", .value = fallback };
+        }
+        break :blk std.http.Header{ .name = "x-opencode-session", .value = session_id };
+    };
+    const extra = if (session_header) |header|
+        try std.mem.concat(alloc, std.http.Header, &.{ &.{.{ .name = "accept", .value = "text/event-stream" }}, headers.list, &.{header} })
+    else
+        try std.mem.concat(alloc, std.http.Header, &.{ &.{.{ .name = "accept", .value = "text/event-stream" }}, headers.list });
     defer alloc.free(extra);
     try request.admission.admit();
     const timeouts = definition.timeouts;

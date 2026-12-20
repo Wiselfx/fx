@@ -27,43 +27,162 @@ const Model = struct {
     max_tokens: u32,
     vision: bool,
     reasoning: bool,
-    efforts: []const []const u8,
+    efforts: []const definitions.EffortLevel,
 };
 
 /// Snapshot of Pi's `opencode-go` catalog (models-store.json), limited to the
 /// protocols fx's configured transport speaks: OpenCode Go routes each model
 /// to its own endpoint family under `inference/go/`. Its Google and decision
 /// (System One) models have no fx protocol yet and are left out.
+const beam_contributor_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"low\"" }} } },
+    .{ .name = "medium", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"medium\"" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+    .{ .name = "xhigh", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"xhigh\"" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"max\"" }} } },
+};
+
+const claude_haiku_5_5_efforts = [_]definitions.EffortLevel{
+    .{ .name = "xhigh", .fields = .{ .fields = &.{ .{ .key = "thinking", .value_json = "{\"type\":\"adaptive\"}" }, .{ .key = "output_config", .value_json = "{\"effort\":\"xhigh\"}" } } } },
+    .{ .name = "max", .fields = .{ .fields = &.{ .{ .key = "thinking", .value_json = "{\"type\":\"adaptive\"}" }, .{ .key = "output_config", .value_json = "{\"effort\":\"max\"}" } } } },
+};
+
+const deepseek_v4_pro_efforts = [_]definitions.EffortLevel{
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "thinking", .value_json = "{\"type\":\"enabled\"}" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "thinking", .value_json = "{\"type\":\"enabled\"}" }} } },
+};
+
+const deepseek_v4_1_flash_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "thinking", .value_json = "{\"type\":\"enabled\"}" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "thinking", .value_json = "{\"type\":\"enabled\"}" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "thinking", .value_json = "{\"type\":\"enabled\"}" }} } },
+};
+
+const deepseek_v4_1_flash_fast_efforts = [_]definitions.EffortLevel{
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "thinking", .value_json = "{\"type\":\"enabled\"}" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "thinking", .value_json = "{\"type\":\"enabled\"}" }} } },
+};
+
+const glm_5_3_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"low\"" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"max\"" }} } },
+};
+
+const glm_5_3_flash_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"low\"" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"max\"" }} } },
+};
+
+const glm_5_4_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"low\"" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"max\"" }} } },
+};
+
+const gpt_5_6_luna_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"low\"}" }} } },
+    .{ .name = "medium", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"medium\"}" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"high\"}" }} } },
+    .{ .name = "xhigh", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"xhigh\"}" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"max\"}" }} } },
+};
+
+const gpt_6_luna_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"low\"}" }} } },
+    .{ .name = "medium", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"medium\"}" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"high\"}" }} } },
+    .{ .name = "xhigh", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"xhigh\"}" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"max\"}" }} } },
+};
+
+const grok_4_7_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"low\"}" }} } },
+    .{ .name = "medium", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"medium\"}" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"high\"}" }} } },
+    .{ .name = "xhigh", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"xhigh\"}" }} } },
+};
+
+const hy4_efforts = [_]definitions.EffortLevel{
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+};
+
+const hy4_flash_efforts = [_]definitions.EffortLevel{
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+};
+
+const kimi_k3_efforts = [_]definitions.EffortLevel{
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"max\"" }} } },
+};
+
+const kimi_k3_1_pro_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"low\"" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"max\"" }} } },
+};
+
+const minimax_m3_1_flash_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"low\"" }} } },
+    .{ .name = "medium", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"medium\"" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+    .{ .name = "xhigh", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"xhigh\"" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"max\"" }} } },
+};
+
+const muse_ember_1_1_efforts = [_]definitions.EffortLevel{
+    .{ .name = "minimal", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"minimal\"}" }} } },
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"low\"}" }} } },
+    .{ .name = "medium", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"medium\"}" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"high\"}" }} } },
+    .{ .name = "xhigh", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"xhigh\"}" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"max\"}" }} } },
+};
+
+const step_5_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"low\"" }} } },
+    .{ .name = "medium", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"medium\"" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"high\"" }} } },
+    .{ .name = "xhigh", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"xhigh\"" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning_effort", .value_json = "\"max\"" }} } },
+};
+
+const subq_savant_1_4_free_efforts = [_]definitions.EffortLevel{
+    .{ .name = "low", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"low\"}" }} } },
+    .{ .name = "high", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"high\"}" }} } },
+    .{ .name = "max", .fields = .{ .fields = &.{.{ .key = "reasoning", .value_json = "{\"effort\": \"max\"}" }} } },
+};
+
 const models = [_]Model{
-    .{ .id = "beam-contributor", .name = "Beam Contributor", .proto = .chat, .context_window = 1048576, .max_tokens = 131072, .vision = false, .reasoning = true, .efforts = &.{ "low", "medium", "high", "xhigh", "max" } },
-    .{ .id = "claude-haiku-5-5", .name = "Claude Haiku 5.5", .proto = .anthropic, .context_window = 1000000, .max_tokens = 128000, .vision = true, .reasoning = true, .efforts = &.{ "xhigh", "max" } },
-    .{ .id = "deepseek-v4-pro", .name = "DeepSeek V4 Pro", .proto = .chat, .context_window = 1000000, .max_tokens = 384000, .vision = false, .reasoning = true, .efforts = &.{ "high", "max" } },
-    .{ .id = "deepseek-v4.1-flash", .name = "DeepSeek V4.1 Flash 1214", .proto = .chat, .context_window = 1000000, .max_tokens = 384000, .vision = true, .reasoning = true, .efforts = &.{ "low", "high", "max" } },
-    .{ .id = "deepseek-v4.1-flash-fast", .name = "DeepSeek V4.1 Flash 1214 Fast", .proto = .chat, .context_window = 1000000, .max_tokens = 384000, .vision = true, .reasoning = true, .efforts = &.{ "high", "max" } },
-    .{ .id = "glm-5.3", .name = "GLM-5.3", .proto = .chat, .context_window = 1000000, .max_tokens = 131072, .vision = false, .reasoning = true, .efforts = &.{ "low", "high", "max" } },
-    .{ .id = "glm-5.3-flash", .name = "GLM-5.3-Flash", .proto = .chat, .context_window = 1000000, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &.{ "low", "high", "max" } },
-    .{ .id = "glm-5.4", .name = "GLM-5.4", .proto = .chat, .context_window = 1000000, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &.{ "low", "high", "max" } },
-    .{ .id = "gpt-5.6-luna", .name = "GPT-5.6 Luna", .proto = .responses, .context_window = 1050000, .max_tokens = 128000, .vision = true, .reasoning = true, .efforts = &.{ "low", "medium", "high", "xhigh", "max" } },
-    .{ .id = "gpt-6-luna", .name = "GPT-6 Luna", .proto = .responses, .context_window = 1050000, .max_tokens = 128000, .vision = true, .reasoning = true, .efforts = &.{ "low", "medium", "high", "xhigh", "max" } },
-    .{ .id = "grok-4.7", .name = "Grok 4.7", .proto = .responses, .context_window = 500000, .max_tokens = 500000, .vision = true, .reasoning = true, .efforts = &.{ "low", "medium", "high", "xhigh" } },
-    .{ .id = "hy4", .name = "Hy4", .proto = .chat, .context_window = 1048576, .max_tokens = 65536, .vision = true, .reasoning = true, .efforts = &.{"high"} },
-    .{ .id = "hy4-flash", .name = "Hy4 flash", .proto = .chat, .context_window = 1048576, .max_tokens = 65536, .vision = true, .reasoning = true, .efforts = &.{"high"} },
+    .{ .id = "beam-contributor", .name = "Beam Contributor", .proto = .chat, .context_window = 1048576, .max_tokens = 131072, .vision = false, .reasoning = true, .efforts = &beam_contributor_efforts },
+    .{ .id = "claude-haiku-5-5", .name = "Claude Haiku 5.5", .proto = .anthropic, .context_window = 1000000, .max_tokens = 128000, .vision = true, .reasoning = true, .efforts = &claude_haiku_5_5_efforts },
+    .{ .id = "deepseek-v4-pro", .name = "DeepSeek V4 Pro", .proto = .chat, .context_window = 1000000, .max_tokens = 384000, .vision = false, .reasoning = true, .efforts = &deepseek_v4_pro_efforts },
+    .{ .id = "deepseek-v4.1-flash", .name = "DeepSeek V4.1 Flash 1214", .proto = .chat, .context_window = 1000000, .max_tokens = 384000, .vision = true, .reasoning = true, .efforts = &deepseek_v4_1_flash_efforts },
+    .{ .id = "deepseek-v4.1-flash-fast", .name = "DeepSeek V4.1 Flash 1214 Fast", .proto = .chat, .context_window = 1000000, .max_tokens = 384000, .vision = true, .reasoning = true, .efforts = &deepseek_v4_1_flash_fast_efforts },
+    .{ .id = "glm-5.3", .name = "GLM-5.3", .proto = .chat, .context_window = 1000000, .max_tokens = 131072, .vision = false, .reasoning = true, .efforts = &glm_5_3_efforts },
+    .{ .id = "glm-5.3-flash", .name = "GLM-5.3-Flash", .proto = .chat, .context_window = 1000000, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &glm_5_3_flash_efforts },
+    .{ .id = "glm-5.4", .name = "GLM-5.4", .proto = .chat, .context_window = 1000000, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &glm_5_4_efforts },
+    .{ .id = "gpt-5.6-luna", .name = "GPT-5.6 Luna", .proto = .responses, .context_window = 1050000, .max_tokens = 128000, .vision = true, .reasoning = true, .efforts = &gpt_5_6_luna_efforts },
+    .{ .id = "gpt-6-luna", .name = "GPT-6 Luna", .proto = .responses, .context_window = 1050000, .max_tokens = 128000, .vision = true, .reasoning = true, .efforts = &gpt_6_luna_efforts },
+    .{ .id = "grok-4.7", .name = "Grok 4.7", .proto = .responses, .context_window = 500000, .max_tokens = 500000, .vision = true, .reasoning = true, .efforts = &grok_4_7_efforts },
+    .{ .id = "hy4", .name = "Hy4", .proto = .chat, .context_window = 1048576, .max_tokens = 65536, .vision = true, .reasoning = true, .efforts = &hy4_efforts },
+    .{ .id = "hy4-flash", .name = "Hy4 flash", .proto = .chat, .context_window = 1048576, .max_tokens = 65536, .vision = true, .reasoning = true, .efforts = &hy4_flash_efforts },
     .{ .id = "iceman-contributor-free", .name = "Iceman Contributor Free", .proto = .chat, .context_window = 1048576, .max_tokens = 131072, .vision = false, .reasoning = true, .efforts = &.{} },
-    .{ .id = "kimi-k3", .name = "Kimi K3", .proto = .chat, .context_window = 1048576, .max_tokens = 1048576, .vision = true, .reasoning = true, .efforts = &.{"max"} },
-    .{ .id = "kimi-k3.1-pro", .name = "Kimi K3.1 Pro", .proto = .chat, .context_window = 1048576, .max_tokens = 1048576, .vision = true, .reasoning = true, .efforts = &.{ "low", "high", "max" } },
+    .{ .id = "kimi-k3", .name = "Kimi K3", .proto = .chat, .context_window = 1048576, .max_tokens = 1048576, .vision = true, .reasoning = true, .efforts = &kimi_k3_efforts },
+    .{ .id = "kimi-k3.1-pro", .name = "Kimi K3.1 Pro", .proto = .chat, .context_window = 1048576, .max_tokens = 1048576, .vision = true, .reasoning = true, .efforts = &kimi_k3_1_pro_efforts },
     .{ .id = "longcat-2.5", .name = "LongCat-2.5", .proto = .chat, .context_window = 1000000, .max_tokens = 262144, .vision = true, .reasoning = true, .efforts = &.{} },
     .{ .id = "mimo-v2.6-flash", .name = "MiMo-V2.6-Flash", .proto = .chat, .context_window = 1048576, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &.{} },
     .{ .id = "mimo-v2.6-pro", .name = "MiMo-V2.6-Pro", .proto = .chat, .context_window = 1048576, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &.{} },
     .{ .id = "minimax-m3", .name = "MiniMax-M3", .proto = .anthropic, .context_window = 1000000, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &.{} },
-    .{ .id = "minimax-m3.1-flash", .name = "MiniMax M3.1 Flash", .proto = .chat, .context_window = 1000000, .max_tokens = 524288, .vision = true, .reasoning = true, .efforts = &.{ "low", "medium", "high", "xhigh", "max" } },
+    .{ .id = "minimax-m3.1-flash", .name = "MiniMax M3.1 Flash", .proto = .chat, .context_window = 1000000, .max_tokens = 524288, .vision = true, .reasoning = true, .efforts = &minimax_m3_1_flash_efforts },
     .{ .id = "minimax-m4", .name = "MiniMax M4", .proto = .anthropic, .context_window = 1000000, .max_tokens = 262144, .vision = true, .reasoning = true, .efforts = &.{} },
-    .{ .id = "muse-ember-1.1", .name = "Muse Ember 1.1", .proto = .responses, .context_window = 1048576, .max_tokens = 270000, .vision = true, .reasoning = true, .efforts = &.{ "minimal", "low", "medium", "high", "xhigh", "max" } },
+    .{ .id = "muse-ember-1.1", .name = "Muse Ember 1.1", .proto = .responses, .context_window = 1048576, .max_tokens = 270000, .vision = true, .reasoning = true, .efforts = &muse_ember_1_1_efforts },
     .{ .id = "qwen3.7-plus", .name = "Qwen3.7 Plus", .proto = .anthropic, .context_window = 1000000, .max_tokens = 65536, .vision = true, .reasoning = true, .efforts = &.{} },
     .{ .id = "qwen3.8-flash", .name = "Qwen3.8 Flash", .proto = .anthropic, .context_window = 1000000, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &.{} },
     .{ .id = "qwen3.8-max", .name = "Qwen3.8 Max", .proto = .anthropic, .context_window = 1000000, .max_tokens = 131072, .vision = true, .reasoning = true, .efforts = &.{} },
     .{ .id = "qwen4-max", .name = "Qwen4 Max", .proto = .anthropic, .context_window = 1000000, .max_tokens = 262144, .vision = true, .reasoning = true, .efforts = &.{} },
-    .{ .id = "step-5", .name = "Step 5", .proto = .chat, .context_window = 1000000, .max_tokens = 65536, .vision = true, .reasoning = true, .efforts = &.{ "low", "medium", "high", "xhigh", "max" } },
-    .{ .id = "subq-savant-1.4-free", .name = "SubQ Savant 1.4 Free", .proto = .responses, .context_window = 4194304, .max_tokens = 4194304, .vision = true, .reasoning = true, .efforts = &.{ "low", "high", "max" } },
+    .{ .id = "step-5", .name = "Step 5", .proto = .chat, .context_window = 1000000, .max_tokens = 65536, .vision = true, .reasoning = true, .efforts = &step_5_efforts },
+    .{ .id = "subq-savant-1.4-free", .name = "SubQ Savant 1.4 Free", .proto = .responses, .context_window = 4194304, .max_tokens = 4194304, .vision = true, .reasoning = true, .efforts = &subq_savant_1_4_free_efforts },
 };
 
 fn findModel(id: []const u8) ?*const Model {
@@ -81,7 +200,7 @@ fn definitionFor(proto: Proto) *const definitions.Definition {
     };
 }
 
-fn definitionForModel(id: []const u8) *const definitions.Definition {
+pub fn definitionForModel(id: []const u8) *const definitions.Definition {
     const model = findModel(id) orelse return &chat_definition;
     return definitionFor(model.proto);
 }
@@ -93,6 +212,21 @@ const chat_definition: definitions.Definition = .{
     .auth = .{ .bearer = env_key },
     .reviewer_model = title_model,
     .title_model = title_model,
+    .model_metadata = &.{
+        .{ .id = "beam-contributor", .reasoning_efforts = &beam_contributor_efforts },
+        .{ .id = "deepseek-v4-pro", .reasoning_efforts = &deepseek_v4_pro_efforts },
+        .{ .id = "deepseek-v4.1-flash", .reasoning_efforts = &deepseek_v4_1_flash_efforts },
+        .{ .id = "deepseek-v4.1-flash-fast", .reasoning_efforts = &deepseek_v4_1_flash_fast_efforts },
+        .{ .id = "glm-5.3", .reasoning_efforts = &glm_5_3_efforts },
+        .{ .id = "glm-5.3-flash", .reasoning_efforts = &glm_5_3_flash_efforts },
+        .{ .id = "glm-5.4", .reasoning_efforts = &glm_5_4_efforts },
+        .{ .id = "hy4", .reasoning_efforts = &hy4_efforts },
+        .{ .id = "hy4-flash", .reasoning_efforts = &hy4_flash_efforts },
+        .{ .id = "kimi-k3", .reasoning_efforts = &kimi_k3_efforts },
+        .{ .id = "kimi-k3.1-pro", .reasoning_efforts = &kimi_k3_1_pro_efforts },
+        .{ .id = "minimax-m3.1-flash", .reasoning_efforts = &minimax_m3_1_flash_efforts },
+        .{ .id = "step-5", .reasoning_efforts = &step_5_efforts },
+    },
 };
 
 const responses_definition: definitions.Definition = .{
@@ -102,6 +236,13 @@ const responses_definition: definitions.Definition = .{
     .auth = .{ .bearer = env_key },
     .reviewer_model = title_model,
     .title_model = title_model,
+    .model_metadata = &.{
+        .{ .id = "gpt-5.6-luna", .reasoning_efforts = &gpt_5_6_luna_efforts },
+        .{ .id = "gpt-6-luna", .reasoning_efforts = &gpt_6_luna_efforts },
+        .{ .id = "grok-4.7", .reasoning_efforts = &grok_4_7_efforts },
+        .{ .id = "muse-ember-1.1", .reasoning_efforts = &muse_ember_1_1_efforts },
+        .{ .id = "subq-savant-1.4-free", .reasoning_efforts = &subq_savant_1_4_free_efforts },
+    },
 };
 
 const anthropic_definition: definitions.Definition = .{
@@ -111,6 +252,9 @@ const anthropic_definition: definitions.Definition = .{
     .auth = .{ .bearer = env_key },
     .reviewer_model = title_model,
     .title_model = title_model,
+    .model_metadata = &.{
+        .{ .id = "claude-haiku-5-5", .reasoning_efforts = &claude_haiku_5_5_efforts },
+    },
 };
 
 fn stream(raw: ?*anyopaque, alloc: Allocator, request: streams.ModelRequest) !streams.Result {
@@ -126,7 +270,7 @@ fn build(raw: ?*anyopaque, alloc: Allocator, request: streams.RequestData) ![]u8
 
 /// Replay parts are protocol-shaped and carry the model that made them, so
 /// the projection follows that model's route.
-fn projectReplay(alloc: Allocator, replay: ?types.ProviderReplay, calls: []const types.ToolCall, text: bool, reasoning: bool) !?types.ProviderReplay {
+pub fn projectReplay(alloc: Allocator, replay: ?types.ProviderReplay, calls: []const types.ToolCall, text: bool, reasoning: bool) !?types.ProviderReplay {
     const known = replay orelse return null;
     const model = findModel(known.source.model) orelse return chat_completions.project_replay(alloc, replay, calls, text, reasoning);
     return switch (model.proto) {
@@ -136,18 +280,18 @@ fn projectReplay(alloc: Allocator, replay: ?types.ProviderReplay, calls: []const
     };
 }
 
-fn fixedEfforts(_: ?*anyopaque, model_id: []const u8) model_capabilities.ReasoningEffortOptions {
+pub fn fixedEfforts(_: ?*anyopaque, model_id: []const u8) model_capabilities.ReasoningEffortOptions {
     const model = findModel(model_id) orelse return .{};
     var options: model_capabilities.ReasoningEffortOptions = .{};
-    for (model.efforts) |name| {
+    for (model.efforts) |level| {
         if (options.len >= options.values.len) break;
-        options.values[options.len] = types.ReasoningEffort.parse(name) orelse continue;
+        options.values[options.len] = types.ReasoningEffort.parse(level.name) orelse continue;
         options.len += 1;
     }
     return options;
 }
 
-fn lookupCapabilities(model_id: []const u8) model_capabilities.Capabilities {
+pub fn lookupCapabilities(model_id: []const u8) model_capabilities.Capabilities {
     const model = findModel(model_id) orelse return .{};
     return .{
         .supports_reasoning = model.reasoning,
@@ -180,8 +324,8 @@ fn catalogEntries(alloc: Allocator) Allocator.Error!std.ArrayList(catalog.ModelC
         var efforts: std.ArrayList(types.ReasoningEffort) = .empty;
         errdefer efforts.deinit(alloc);
         try efforts.ensureTotalCapacity(alloc, model.efforts.len);
-        for (model.efforts) |level_name| {
-            if (types.ReasoningEffort.parse(level_name)) |level| efforts.appendAssumeCapacity(level);
+        for (model.efforts) |effort| {
+            if (types.ReasoningEffort.parse(effort.name)) |level| efforts.appendAssumeCapacity(level);
         }
         entries.appendAssumeCapacity(.{
             .id = id,
@@ -207,6 +351,15 @@ fn catalogEntries(alloc: Allocator) Allocator.Error!std.ArrayList(catalog.ModelC
 fn fetchCatalog(_: ?*anyopaque, alloc: Allocator, _: catalog.FetchInput) Allocator.Error!catalog.ProviderResult {
     return .{ .catalog = try catalogEntries(alloc) };
 }
+
+/// The fixed table only, for hosts such as libfx that own the network and
+/// hold no credential of their own.
+pub const fixed_model_catalog_provider: catalog.Provider = .{
+    .fetch_fn = fetchCatalog,
+    .lookup_capabilities_fn = lookupCapabilitiesAdapter,
+    .provider_id = .opencode_go,
+    .shows_display_names = true,
+};
 
 fn fetchCliCatalog(_: ?*anyopaque, alloc: Allocator, input: gateway_provider.CliModelCatalogInput) gateway_provider.CliModelCatalogResult {
     const access = catalog.AccessMetadata.init(input.access);
