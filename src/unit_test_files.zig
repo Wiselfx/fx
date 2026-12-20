@@ -3,6 +3,7 @@
 //! filters by name still compiles each file's tests (scripts/unit_test_shards.py).
 
 test {
+    _ = @import("acp/acp_decode_fuzz.zig");
     _ = @import("acp/catalog_update.zig");
     _ = @import("acp/client_instructions.zig");
     _ = @import("acp/command_output_text.zig");
@@ -765,6 +766,7 @@ test {
     _ = @import("core/workspace/render_metrics.zig");
     _ = @import("core/workspace/repo_root.zig");
     _ = @import("core/workspace/statusline_identity.zig");
+    _ = @import("core/workspace/stop_key_metrics.zig");
     _ = @import("core/workspace/subagent_turn_metrics.zig");
     _ = @import("core/workspace/tool_call_metrics.zig");
     _ = @import("core/workspace/tool_files.zig");
@@ -781,6 +783,7 @@ test {
     _ = @import("gateway/client.zig");
     _ = @import("gateway/configured_responses.zig");
     _ = @import("gateway/configured_transport.zig");
+    _ = @import("gateway/error_codes.zig");
     _ = @import("gateway/function_tools.zig");
     _ = @import("gateway/gateway_charge.zig");
     _ = @import("gateway/gemini_errors.zig");
@@ -990,6 +993,7 @@ test {
     _ = @import("usage/grok.zig");
     _ = @import("usage/policy.zig");
     _ = @import("usage/report.zig");
+    _ = @import("usage/token_pass.zig");
     _ = @import("usage/usage.zig");
     _ = @import("usage/view.zig");
 }

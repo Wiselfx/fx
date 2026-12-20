@@ -87,7 +87,7 @@ const CatalogSource = enum {
 };
 
 /// What the list readers see can say of a model (`Runtime.copyAnswerFor`).
-pub const CopyAnswer = enum {
+const CopyAnswer = enum {
     /// Readers see a list this launch fetched, or a saved copy that lists the
     /// model: that list answers.
     list_answers,
@@ -313,7 +313,7 @@ pub const ModelMenuItem = struct {
 
 /// The `/model` catalog menu. Its search is the composer text, which every
 /// reader passes in as `query`; the menu keeps no copy of it.
-pub const ModelMenu = struct {
+const ModelMenu = struct {
     active: bool = false,
     load_state: ModelMenuLoadState = .loading,
     catalog_state: ModelMenuCatalogState = .{},

@@ -78,6 +78,8 @@ import {
   tmuxAvailable,
   turnSettled,
   shellQuote,
+  RUNNING_ROW,
+  toolRowLines,
 } from "./tmux-helpers";
 import { ignoresFileModes } from "./file-modes";
 import { collectFiles, ipv6LoopbackAvailable, waitForFileState, waitForPath } from "./fixtures/shared-helpers";
@@ -1269,7 +1271,7 @@ async function waitForMcpServerReady(
 }
 
 describe("gateway stream lifecycle", () => {
-  test("FXC-2612: a skill resource that is a FIFO fails at once through the built binary", async () => {
+  test("a skill resource that is a FIFO fails at once through the built binary", async () => {
     const root = createFixtureRoot("skill-fifo-resource");
     const directory = join(root.workspace, ".agents", "skills", "fifo-workflow");
     mkdirSync(directory, { recursive: true });
@@ -4063,10 +4065,15 @@ describe("gateway stream lifecycle", () => {
           await tui.sendText(attached
             ? `$${skillName} read its supporting resource.`
             : "Load streamed-workflow and read its supporting resource.");
-          // An unnamed call keeps the previous skill row in place. An
-          // attachment has no tool row, so its first call gets a placeholder.
+          // An unnamed call has no row and nothing counts it: the previous
+          // skill row stays as it was, and after an attachment, which has no
+          // tool row, only the attachment's own line shows.
           await tui.waitForPane(() => stream !== undefined, 15_000);
-          const pending = await tui.waitForText(attached ? "Preparing a tool call" : `● Read skill ${skillName}`, 10_000);
+          const pending = await tui.waitForSteadyPane((pane) => RUNNING_ROW.test(pane) && (attached || pane.includes(`● Read skill ${skillName}`)),
+            10_000,
+          );
+          expect(toolRowLines(pending)).toEqual([attached ? `└ Loaded skill ${skillName}` : `● Read skill ${skillName}`]);
+          expect(pending).not.toContain("Preparing");
           expect(pending).not.toMatch(/● Using\b/);
           expect(gateway.requestCount()).toBe(heldRequestCount);
 
@@ -11307,7 +11314,22 @@ printf '%s' ${JSON.stringify(trailingMarker)} > ${JSON.stringify(effectPath)}
         expect(JSON.parse(gateway.requests[6]!.body).prompt).toEqual(JSON.parse(gateway.requests[5]!.body).prompt);
         expect(gateway.requests[5]!.headers.get("ai-language-model-id")).toBe(MODEL);
         expect(gateway.requests[6]!.headers.get("ai-language-model-id")).toBe("anthropic/claude-sonnet-5");
-        expect(readFileSync(eventsPath, "utf8")).toBe(beforeFailure);
+        // Both empty-summary replies completed on the gateway, so the session
+        // records their usage (and flushes any pending compaction records per
+        // D50) without writing a checkpoint or history item.
+        const afterFailureLog = readFileSync(eventsPath, "utf8");
+        expect(afterFailureLog.startsWith(beforeFailure)).toBe(true);
+        expect(compactionCount(afterFailureLog)).toBe(0);
+        const addedLines = afterFailureLog
+          .slice(beforeFailure.length)
+          .trim()
+          .split("\n")
+          .filter(Boolean)
+          .map((line) => JSON.parse(line) as { kind: string; key?: string; value?: { input_tokens?: number; output_tokens?: number } });
+        expect(addedLines.every((line) => line.kind === "set" && (line.key === "usage" || line.key === "compaction_records"))).toBe(true);
+        const usageLines = addedLines.filter((line) => line.key === "usage");
+        expect(usageLines).toHaveLength(2);
+        expect(usageLines.at(-1)?.value).toMatchObject({ input_tokens: 15, output_tokens: 25 });
         const afterFailure = await runFx(["session", "--id", sessionId, "--json"], {
           cwd: root.workspace, env: { HOME: root.home },
         });
@@ -13255,6 +13277,68 @@ async function typeTaskOnSubagent(session: TmuxSession, agent: string, ready: st
       expect(withoutCallDetails(json.tool_calls)).toEqual(withEffect
         ? [{ name: "subagent", status: "success" }, { name: "subagent", status: "success" }]
         : [{ name: "subagent", status: "success" }]);
+      expect(run.stderr).not.toMatch(/panic:|error:|unreachable/);
+    } finally {
+      gateway.stop();
+      rmSync(root.root, { recursive: true, force: true });
+    }
+  }, 20_000);
+
+  test("a subagent the provider refuses reports the provider's words to its parent", async () => {
+    const root = createFixtureRoot("subagent-refusal");
+    const task = "SUBAGENT_REFUSAL: review the prepared code once.";
+    let failed: string | undefined;
+    let failedCause = "";
+    let childRequests = 0;
+    // The child answers only once the parent has saved the turn that sent its
+    // message, so its report starts the next turn instead of joining that one.
+    const hold = holdChildAnswerInOrder(root.home);
+    const gateway = startDynamicFakeGateway(async (body) => {
+      if (hasCurrentToolResult(body, "refusal_delegate")) {
+        await hold.childAsked();
+        return fakeGatewayFinalText("SUBAGENT_REFUSAL_SENT");
+      }
+      if (latestUserIsReport(body)) {
+        failed = latestUserText(body);
+        failedCause = JSON.stringify(childLines(root.home, rootSessionIds(root.home)[0]!).at(-1).data);
+        return fakeGatewayFinalText("SUBAGENT_REFUSAL_OBSERVED");
+      }
+      if (body.includes('"name":"subagent"')) {
+        hold.message();
+        return fakeGatewayToolCall("refusal_delegate", "subagent", {
+          request: { action: "message", agent: "reviewer", message: task },
+        });
+      }
+      if (body.includes(task)) {
+        childRequests++;
+        const refused = await hold.answer();
+        if (refused) return refused;
+        // The provider refuses inside a stream that started with status 200.
+        return sse(
+          `data: ${JSON.stringify({ type: "error", error: { code: "cyber_policy", message: CYBER_POLICY_REFUSAL, statusCode: 400 } })}\n\n` +
+            'data: {"type":"finish","finishReason":{"unified":"error"}}\n\n' +
+            "data: [DONE]\n\n",
+        );
+      }
+      return fakeGatewayFinalText("UNEXPECTED_CHILD_REQUEST");
+    }, { classifierDecision: "clear", models: [{ id: MODEL, type: "language", tags: ["tool-use"] }] });
+    try {
+      const run = await runFx(["ask", "--json", "--auto", "Observe the delegated review's outcome."], {
+        cwd: root.workspace,
+        env: { ...fixtureEnv(root, gateway, ""), FX_TRACE_LOG: undefined, FX_TRACE: undefined, FX_TRACE_SCOPES: undefined },
+        timeoutMs: 15_000,
+      });
+      hold.check(1);
+      expect(run.code).toBe(0);
+      expect(run.timedOut).toBe(false);
+      // The refused child sends one request, and its report names the refusal.
+      expect(childRequests).toBe(1);
+      expect(failed).toContain("failed");
+      expect(failed).toContain("cyber_policy: This content was flagged for possible cybersecurity risk.");
+      expect(failed).not.toContain("agent_turn_failed");
+      expect(failed).toContain("Earlier tool calls may have completed");
+      expect(failedCause).toContain("cyber_policy");
+      expect(parseAskJson(run.stdout).output).toContain("SUBAGENT_REFUSAL_OBSERVED");
       expect(run.stderr).not.toMatch(/panic:|error:|unreachable/);
     } finally {
       gateway.stop();
@@ -16092,7 +16176,6 @@ async function typeTaskOnSubagent(session: TmuxSession, agent: string, ready: st
       rmSync(root.root, { recursive: true, force: true });
     }
   }, 20_000);
-
 
   test("fx ask --json hints the shell tool when a model calls bash", async () => {
     const root = createFixtureRoot("bash-tool-hint");
@@ -20267,7 +20350,7 @@ describe("confirmed Gateway charges", () => {
     return { root, gateway, env, setReplies: (next: typeof replies) => { replies = next; }, left: () => replies.length };
   }
 
-  test("each request saves the Gateway's confirmed debit once, never a base or malformed cost, and keeps a pending one's generation id", async () => {
+  test("[dev-experiment:provider_usage] each request saves the Gateway's confirmed debit once, never a base or malformed cost, and keeps a pending one's generation id", async () => {
     const { root, gateway, env, setReplies, left } = chargeFixture("charges", true);
     try {
       setReplies([
@@ -20304,7 +20387,7 @@ describe("confirmed Gateway charges", () => {
     }
   }, 40_000);
 
-  test("a request that a kill ends after its receipt keeps its confirmed price, and with the experiment off fx saves the totals as before", async () => {
+  test("with provider_usage off, fx saves the session totals as before", async () => {
     const off = chargeFixture("charges-off", false);
     try {
       off.setReplies([fakeGatewaySse([{ type: "text-delta", id: "a", delta: "Done." }, finish("stop", generation(9), receipt)])]);
@@ -20317,7 +20400,9 @@ describe("confirmed Gateway charges", () => {
       off.gateway.stop();
       rmSync(off.root.root, { recursive: true, force: true });
     }
+  }, 40_000);
 
+  test("[dev-experiment:provider_usage] a request that a kill ends after its receipt keeps its confirmed price", async () => {
     const { root, gateway, env, setReplies } = chargeFixture("charges-kill", true);
     let releaseHeld = (_reply: Response) => {};
     try {
@@ -20351,7 +20436,7 @@ describe("confirmed Gateway charges", () => {
     }
   }, 40_000);
 
-  test("a stop while fx drains a finished reply's open body keeps the confirmed price", async () => {
+  test("[dev-experiment:provider_usage] a stop while fx drains a finished reply's open body keeps the confirmed price", async () => {
     const { root, gateway, env, setReplies } = chargeFixture("charges-late-stop", true);
     const tracePath = join(root.root, "trace.log");
     // The finish arrives and the body stays open, so fx is still draining it
@@ -20390,7 +20475,7 @@ describe("confirmed Gateway charges", () => {
     }
   }, 40_000);
 
-  test("a reply whose frames name an earlier request's generation leaves that request's price alone and counts as a request of its own", async () => {
+  test("[dev-experiment:provider_usage] a reply whose frames name an earlier request's generation leaves that request's price alone and counts as a request of its own", async () => {
     const { root, gateway, env, setReplies, left } = chargeFixture("charges-conflict", true);
     try {
       setReplies([
@@ -20418,6 +20503,120 @@ describe("confirmed Gateway charges", () => {
       rmSync(root.root, { recursive: true, force: true });
     }
   }, 40_000);
+
+  async function runCompactionLateStop(label: string, experiment: boolean) {
+    const root = createFixtureRoot(label);
+    writeFileSync(join(root.home, ".fx", "settings.json"), JSON.stringify(experiment ? { experimental: { provider_usage: true } } : {}));
+    const tracePath = join(root.root, "trace.log");
+    const stopTracePath = join(root.root, "stop-trace.log");
+    let closeBody = () => {};
+    let compactionStarted = false;
+    const compactModel = "fixture/compaction";
+    const turn1Reply = Array.from({ length: 400 }, (_, n) => `Turn 1 reference line ${n}: older work kept only by the compaction summary.\n`).join("");
+    const turn2Reply = Array.from({ length: 1_000 }, (_, n) => `Turn 2 reference line ${n}: newer work pushing the next turn past the window.\n`).join("");
+    let phase: "seed1_tool" | "seed1_text" | "seed2_tool" | "seed2_text" | "compact" = "seed1_tool";
+    const gateway = startDynamicFakeGateway((body: string) => {
+      const request = JSON.parse(body);
+      const isCompaction = request.tools?.length === 0 && request.toolChoice?.type === "none";
+      if (isCompaction) {
+        compactionStarted = true;
+        const frames = [
+          { type: "text-delta", id: "c", delta: "Turn 1\nIn between: ran check." },
+          finish("stop", generation(31), receipt),
+        ];
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode(frames.map((frame) => `data: ${JSON.stringify(frame)}\n\n`).join("")));
+            closeBody = () => { try { controller.close(); } catch { /* already closed */ } };
+          },
+        }), { headers: { "content-type": "text/event-stream" } });
+      }
+      if (phase === "seed1_tool") {
+        phase = "seed1_text";
+        return fakeGatewaySse([
+          shellCall("compact_seed_1"),
+          { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" } },
+        ]);
+      }
+      if (phase === "seed1_text") {
+        phase = "seed2_tool";
+        return fakeGatewaySse([
+          { type: "text-delta", id: "s1", delta: turn1Reply },
+          { type: "finish", finishReason: { unified: "stop", raw: "stop" } },
+        ]);
+      }
+      if (phase === "seed2_tool") {
+        phase = "seed2_text";
+        return fakeGatewaySse([
+          shellCall("compact_seed_2"),
+          { type: "finish", finishReason: { unified: "tool-calls", raw: "tool-calls" } },
+        ]);
+      }
+      phase = "compact";
+      return fakeGatewaySse([
+        { type: "text-delta", id: "s2", delta: turn2Reply },
+        {
+          type: "finish",
+          finishReason: { unified: "stop", raw: "stop" },
+          usage: { inputTokens: { total: 29_000 }, outputTokens: { total: 7 } },
+          providerMetadata: { gateway: { generationId: generation(30), cost: "0.004", gatewayCost: "0.004" } },
+        },
+      ]);
+    }, { models: [{ id: compactModel, type: "language", tags: ["tool-use"], context_window: 32_000, max_tokens: 4_096 }] });
+    const baseEnv = {
+      ...fixtureEnv(root, gateway, tracePath),
+      FX_MODEL: compactModel,
+      FX_TEST_GATEWAY_MODELS_URL: `${gateway.baseUrl}/coding-agent/v1/models`,
+    };
+    const stopEnv = {
+      ...fixtureEnv(root, gateway, stopTracePath),
+      FX_MODEL: compactModel,
+      FX_TEST_GATEWAY_MODELS_URL: `${gateway.baseUrl}/coding-agent/v1/models`,
+    };
+    let stopped: ReturnType<typeof bunSpawnFx> | null = null;
+    try {
+      const seed1 = await runFx(["ask", "--yolo", "--json", "--", "Acknowledge."], { cwd: root.workspace, env: baseEnv, timeoutMs: 30_000 });
+      expect(seed1.code).toBe(0);
+      const id = parseAskJson(seed1.stdout).session_id;
+      const seed2 = await runFx(["ask", "--yolo", "--json", "--resume", id, "--", "Run the seed check."], { cwd: root.workspace, env: baseEnv, timeoutMs: 30_000 });
+      expect(seed2.code).toBe(0);
+      expect(compactionStarted).toBe(false);
+      stopped = bunSpawnFx(["ask", "--yolo", "--json", "--resume", id, "--", "Continue with the task."], {
+        cwd: root.workspace,
+        env: stopEnv,
+        stdin: "ignore",
+        stdout: "ignore",
+        stderr: "pipe",
+      });
+      await waitForFileState(stopTracePath, (trace) => {
+        if (!compactionStarted || !trace) return false;
+        return trace.indexOf("termination cause=valid_finish") >= 0;
+      }, { timeoutMs: 15_000, describe: "the compaction request's finish" });
+      stopped.kill("SIGINT");
+      await stopped.exited;
+      return savedRecord(root.home, id);
+    } finally {
+      if (stopped && stopped.exitCode === null) stopped.kill("SIGKILL");
+      if (stopped) await stopped.exited;
+      closeBody();
+      gateway.stop();
+      rmSync(root.root, { recursive: true, force: true });
+    }
+  }
+
+  test("[dev-experiment:provider_usage] a stop while fx drains a finished compaction reply's open body keeps the confirmed price", async () => {
+    const saved = await runCompactionLateStop("charges-compact-late-stop", true);
+    expect(prices(saved)).toEqual({
+      [generation(30)]: "reported 0.004",
+      [generation(31)]: "reported 0.012",
+    });
+  }, 60_000);
+
+  test("a stop while fx drains a finished compaction reply's open body leaves session totals unchanged when provider_usage is off", async () => {
+    const saved = await runCompactionLateStop("charges-compact-late-stop-off", false);
+    expect(saved?.providers).toBeUndefined();
+    expect(saved?.input_tokens).toBe(29_000);
+  }, 60_000);
 });
 
 async function runHeldThreeToolParity(options: {
