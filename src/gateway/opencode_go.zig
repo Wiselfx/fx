@@ -248,7 +248,7 @@ const responses_definition: definitions.Definition = .{
 const anthropic_definition: definitions.Definition = .{
     .id = "opencode-go",
     .protocol = .@"anthropic-messages",
-    .base_url = "https://opencode.ai/inference/go/anthropic",
+    .base_url = "https://opencode.ai/inference/go/anthropic/v1",
     .auth = .{ .bearer = env_key },
     .reviewer_model = title_model,
     .title_model = title_model,
@@ -415,7 +415,7 @@ test "opencode-go routes each model to its protocol definition" {
     try std.testing.expectEqual(definitions.Protocol.@"openai-chat-completions", definitionForModel("kimi-k3.1-pro").protocol);
     try std.testing.expectEqual(definitions.Protocol.@"anthropic-messages", definitionForModel("claude-haiku-5-5").protocol);
     try std.testing.expectEqual(definitions.Protocol.@"openai-responses", definitionForModel("muse-ember-1.1").protocol);
-    try std.testing.expectEqualStrings("https://opencode.ai/inference/go/anthropic", definitionForModel("minimax-m4").base_url);
+    try std.testing.expectEqualStrings("https://opencode.ai/inference/go/anthropic/v1", definitionForModel("minimax-m4").base_url);
     try std.testing.expect(findModel("gemini-4-argon") == null);
 }
 
