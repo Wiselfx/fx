@@ -1219,8 +1219,8 @@ pub const Reducer = struct {
         };
         defer right.deinit();
         if (left.value != .object or right.value != .object) return false;
-        _ = left.value.object.remove("encrypted_content");
-        _ = right.value.object.remove("encrypted_content");
+        _ = left.value.object.orderedRemove("encrypted_content");
+        _ = right.value.object.orderedRemove("encrypted_content");
         const left_text = try std.json.Stringify.valueAlloc(alloc, left.value, .{});
         defer alloc.free(left_text);
         const right_text = try std.json.Stringify.valueAlloc(alloc, right.value, .{});
