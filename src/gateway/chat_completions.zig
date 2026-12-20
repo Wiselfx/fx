@@ -212,7 +212,11 @@ fn stream(raw: ?*anyopaque, alloc: Allocator, request: streams.ModelRequest) !st
     const payload = request.prepared_request_body orelse try build(raw, alloc, request.data());
     defer if (request.prepared_request_body == null) alloc.free(payload);
     const definition = definition_at(raw);
-    return transport.send(alloc, definition, request, payload, consumer(definition.protocol));
+    const consume_fn: transport.ConsumeFn = if (definition.protocol == .@"openai-responses" and std.mem.eql(u8, definition.id, "opencode-go"))
+        responses.consume_opencode
+    else
+        consumer(definition.protocol);
+    return transport.send(alloc, definition, request, payload, consume_fn);
 }
 
 /// Parses a successful streamed Chat Completions reply from `reader`,

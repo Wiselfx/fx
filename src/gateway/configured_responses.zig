@@ -180,11 +180,23 @@ fn selectTools(alloc: Allocator, request: stream_provider.RequestData) !Selected
 /// Reads a successful streamed reply. The result owns the completion, whose
 /// failure detail masks `secrets` before it is cut.
 pub fn consume(alloc: Allocator, reader: *std.Io.Reader, request: stream_provider.ModelRequest, progress: ?sse.Progress, secrets: []const []const u8) !stream_provider.Result {
+    return consumeInner(alloc, reader, request, progress, secrets, false);
+}
+
+/// Like `consume`, but a gateway that re-encrypts reasoning between
+/// `output_item.done` and the completed response (OpenCode Go) has its
+/// completed ciphertext accepted under the same identity.
+pub fn consume_opencode(alloc: Allocator, reader: *std.Io.Reader, request: stream_provider.ModelRequest, progress: ?sse.Progress, secrets: []const []const u8) !stream_provider.Result {
+    return consumeInner(alloc, reader, request, progress, secrets, true);
+}
+
+fn consumeInner(alloc: Allocator, reader: *std.Io.Reader, request: stream_provider.ModelRequest, progress: ?sse.Progress, secrets: []const []const u8, allow_reciphered_reasoning: bool) !stream_provider.Result {
     var events = request.events;
     var reducer = try responses_protocol.Reducer.init(alloc, .{ .messages = request.messages, .current_turn_messages = request.current_turn_messages });
     defer reducer.deinit(alloc);
     reducer.requested_model = request.model;
     reducer.secrets = secrets;
+    reducer.allow_reciphered_reasoning = allow_reciphered_reasoning;
     var lines: sse.Reader = .{ .max_event_bytes = max_event_bytes, .max_total_bytes = max_stream_bytes, .progress = progress };
     defer lines.deinit(alloc);
     const callbacks = responses_protocol.StreamCallbacks{

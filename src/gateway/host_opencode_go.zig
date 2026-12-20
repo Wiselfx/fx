@@ -71,7 +71,7 @@ fn stream(raw: ?*anyopaque, alloc: Allocator, request: stream_provider.ModelRequ
     defer reader.deinit();
     const result = switch (definition.protocol) {
         .@"openai-chat-completions" => chat_completions.consume(alloc, &reader.interface, request, null, &.{}),
-        .@"openai-responses" => configured_responses.consume(alloc, &reader.interface, request, null, &.{}),
+        .@"openai-responses" => configured_responses.consume_opencode(alloc, &reader.interface, request, null, &.{}),
         .@"anthropic-messages" => consumeMessages(alloc, &reader.interface, request),
     } catch |err| switch (err) {
         error.ReadFailed => return host_stream.readFailure(&reader, request.cancel_flag),

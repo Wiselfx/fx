@@ -893,6 +893,10 @@ pub const Reducer = struct {
     /// detail masks each before its cut, so a cut that splits one shows none
     /// of its bytes (RULES.md R4.8).
     secrets: []const []const u8 = &.{},
+    /// Some gateways re-encrypt reasoning between `output_item.done` and the
+    /// completed response, so the ciphertexts differ under one identity.
+    /// OpenCode Go does; its completed item then replaces the streamed one.
+    allow_reciphered_reasoning: bool = false,
     provider_failure_detail: ?[]u8 = null,
     provider_failure_cause: ?types.ProviderFailureCause = null,
     /// An error event or a failed response said why the request failed.
@@ -1166,15 +1170,20 @@ pub const Reducer = struct {
         };
         const encrypted = fields.get("encrypted_content") orelse .null;
         if (encrypted != .null and encrypted != .string) return error.InvalidEvent;
-        const json = if (evidence == .completed and encrypted == .string)
+        var json = if (evidence == .completed and encrypted == .string)
             try std.json.Stringify.valueAlloc(alloc, std.json.Value{ .object = fields }, .{})
         else
             null;
         errdefer if (json) |bytes| alloc.free(bytes);
         if (found) if (self.reasoning_items.items[low].json) |prior| {
             if (json) |bytes| {
-                if (!try json_comparison.serializedEqual(alloc, prior, bytes)) return error.ResponsesReasoningConflict;
-                alloc.free(bytes);
+                if (!try json_comparison.serializedEqual(alloc, prior, bytes)) {
+                    if (!self.allow_reciphered_reasoning or !try equalIgnoringEncryptedContent(alloc, prior, bytes)) return error.ResponsesReasoningConflict;
+                    // The completed response's ciphertext is authoritative.
+                    alloc.free(prior);
+                    self.reasoning_items.items[low].json = bytes;
+                    json = null;
+                } else alloc.free(bytes);
             }
             if (id_hash != null) self.reasoning_items.items[low].id_hash = id_hash;
             return;
@@ -1194,6 +1203,29 @@ pub const Reducer = struct {
             try self.reasoning_items.insert(alloc, low, .{ .output_index = output_index, .id_hash = id_hash, .json = json });
         }
         self.reasoning_bytes = total;
+    }
+
+    /// Whether two reasoning items are the same apart from their
+    /// `encrypted_content` ciphertext.
+    fn equalIgnoringEncryptedContent(alloc: std.mem.Allocator, lhs: []const u8, rhs: []const u8) !bool {
+        var left = std.json.parseFromSlice(std.json.Value, alloc, lhs, .{}) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return false,
+        };
+        defer left.deinit();
+        var right = std.json.parseFromSlice(std.json.Value, alloc, rhs, .{}) catch |err| switch (err) {
+            error.OutOfMemory => return error.OutOfMemory,
+            else => return false,
+        };
+        defer right.deinit();
+        if (left.value != .object or right.value != .object) return false;
+        _ = left.value.object.remove("encrypted_content");
+        _ = right.value.object.remove("encrypted_content");
+        const left_text = try std.json.Stringify.valueAlloc(alloc, left.value, .{});
+        defer alloc.free(left_text);
+        const right_text = try std.json.Stringify.valueAlloc(alloc, right.value, .{});
+        defer alloc.free(right_text);
+        return json_comparison.serializedEqual(alloc, left_text, right_text);
     }
 
     fn reconcile_message(self: *Reducer, alloc: std.mem.Allocator, output_index: i64, id_hash: ?[TextDigest.digest_length]u8, phase: ?AssistantMessagePhase, limits: StreamLimits) !*MessageItem {
@@ -1851,6 +1883,22 @@ test "Responses reasoning replay rejects supplied identity at another position" 
     defer stream.deinit();
     try stream.apply("{\"type\":\"response.output_item.done\",\"output_index\":1,\"item\":{\"type\":\"reasoning\",\"id\":\"rs_same\",\"encrypted_content\":\"opaque\"}}");
     try std.testing.expectError(error.ResponsesReasoningConflict, stream.apply("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"type\":\"reasoning\",\"id\":\"rs_same\",\"encrypted_content\":\"opaque\"}]}}"));
+}
+
+test "reciphered reasoning replaces the streamed ciphertext only when allowed" {
+    var stream = ToolRecordTest.init(std.testing.allocator);
+    defer stream.deinit();
+    try stream.apply("{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"status\":\"completed\",\"summary\":[],\"encrypted_content\":\"first\"}}");
+    try std.testing.expectError(error.ResponsesReasoningConflict, stream.apply("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"rs_1\",\"type\":\"reasoning\",\"status\":\"completed\",\"summary\":[],\"encrypted_content\":\"second\"}]}}"));
+
+    var reciphered = ToolRecordTest.init(std.testing.allocator);
+    defer reciphered.deinit();
+    reciphered.reducer.allow_reciphered_reasoning = true;
+    try reciphered.apply("{\"type\":\"response.output_item.done\",\"output_index\":0,\"item\":{\"id\":\"rs_1\",\"type\":\"reasoning\",\"status\":\"completed\",\"summary\":[],\"encrypted_content\":\"first\"}}");
+    try reciphered.apply("{\"type\":\"response.completed\",\"response\":{\"status\":\"completed\",\"output\":[{\"id\":\"rs_1\",\"type\":\"reasoning\",\"status\":\"completed\",\"summary\":[],\"encrypted_content\":\"second\"}]}}");
+    const completion = try reciphered.finish();
+    defer reciphered.freeCompletion(completion);
+    try std.testing.expect(std.mem.find(u8, completion.provider_state_json.?, "second") != null);
 }
 
 test "Responses reasoning replay omits identity-only items and bounds their count" {
