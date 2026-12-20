@@ -4,7 +4,7 @@
 //! `src/builtins/tools.zig`, behind the `lean` build option. Everything here is
 //! new files, so a rebase onto upstream/main rarely has to resolve anything.
 //!
-//! The set is shell, ask_user_question, web_search (freeweb), web_fetch, and todo.
+//! The set is shell, ask_user_question, web_search (freeweb), and web_fetch.
 //! Each keeps upstream's executor, permission, and call code and replaces only
 //! what the model reads: the description and the input schema.
 
@@ -12,12 +12,11 @@ const std = @import("std");
 const model_tool_schema = @import("../core/tooling/model_tool_schema.zig");
 const tool_dispatch = @import("../core/tooling/tool_dispatch.zig");
 const freeweb = @import("freeweb.zig");
-const todo = @import("todo.zig");
 
 const Tool = tool_dispatch.Tool;
 const ObjectSchema = model_tool_schema.ObjectSchema;
 
-pub const count = 5;
+pub const count = 4;
 
 const shell_description = "Run bash in the workspace. One call is one command; its output comes back.";
 const question_description = "Ask the user one multiple-choice question when a decision blocks you.";
@@ -75,7 +74,6 @@ pub fn assemble(comptime base: []const Tool) [count]Tool {
         respec(base, "ask_user_question", question_description, ask_schema),
         respec(base, "web_fetch", fetch_description, fetch_schema),
         webSearch(base),
-        todo.spec(),
     };
 }
 

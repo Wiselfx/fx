@@ -20,7 +20,6 @@ const skill_runtime = @import("../../core/skills/skill_runtime.zig");
 const display_width = @import("../../core/shared/display_width.zig");
 const text_utils = @import("../../core/shared/text_utils.zig");
 const types = @import("../../core/shared/types.zig");
-const todo_store = @import("../../core/tooling/todo_store.zig");
 const workspace_access = @import("../../core/workspace/workspace_access.zig");
 const file_index = @import("../../core/workspace/file_index.zig");
 const workspace_menu = @import("../../core/workspace/workspace_menu.zig");
@@ -535,13 +534,6 @@ pub const RenderContext = struct {
     permission_mode: types.PermissionMode = .ask,
     steering_messages: []const []const u8 = &.{},
     steering_waits_for_boundary: bool = false,
-    /// The task list as the footer draws it, one row per line, headed by its
-    /// counts (`core/tooling/todo_store.zig`). Unlike steering, this shows
-    /// whether or not a turn waits on it.
-    todo_lines: []const []const u8 = &.{},
-    /// One per `todo_lines` entry, so the footer styles a heading, the task in
-    /// flight, and a finished one differently.
-    todo_kinds: []const todo_store.LineKind = &.{},
     fast_indicator_active: bool = false,
     effort: types.ReasoningEffort = .auto,
     model_supports_effort: bool = false,
@@ -889,14 +881,6 @@ pub fn steeringBannerRowsForMessages(
     if (messages.len == 0 or !waits_for_boundary) return 0;
     const unbounded_rows = std.math.maxInt(u16);
     return bannerLayout(messages, width, waits_for_boundary, unbounded_rows).rows +| steering_composer_gap_rows;
-}
-
-/// The rows the task list needs above the composer. Unlike steering, this is
-/// process state rather than something a turn is waiting on, so it reserves
-/// its rows whether or not a turn runs. Each line is built short enough to
-/// clip, so no row wraps into two.
-pub fn todoBandRows(ctx: RenderContext) u16 {
-    return @intCast(@min(ctx.todo_lines.len, std.math.maxInt(u16)));
 }
 
 pub fn steeringBannerRows(ctx: RenderContext, width: u16) u16 {

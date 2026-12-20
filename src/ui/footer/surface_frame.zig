@@ -356,10 +356,7 @@ fn steeringBannerRowsForLayout(
     composer_top_chrome_rows: u16,
     input_extra: u16,
 ) u16 {
-    // The task list shares the banner band above the composer: it shows in
-    // every turn rather than only while steering waits, and its lines are
-    // already short enough to clip instead of wrap.
-    const requested = render_input.steeringBannerRows(ctx, terminal_cols) +| render_input.todoBandRows(ctx);
+    const requested = render_input.steeringBannerRows(ctx, terminal_cols);
     return clampSteeringBannerRows(
         requested,
         terminal_rows,
