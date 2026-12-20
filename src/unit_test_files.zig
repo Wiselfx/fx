@@ -174,6 +174,7 @@ test {
     _ = @import("core/auth/credentials.zig");
     _ = @import("core/auth/dpop.zig");
     _ = @import("core/auth/gemini_api_key.zig");
+    _ = @import("core/auth/opencode_api_key.zig");
     _ = @import("core/auth/google_oauth.zig");
     _ = @import("core/auth/google_plan_pause.zig");
     _ = @import("core/auth/google_refresh.zig");

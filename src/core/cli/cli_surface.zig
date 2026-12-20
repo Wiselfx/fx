@@ -67,6 +67,7 @@ const provider_catalog = @import("../auth/provider_catalog.zig");
 const provider_picker_catalog = @import("../auth/provider_picker_catalog.zig");
 const store_file = @import("../auth/store.zig");
 const gemini_api_key = @import("../auth/gemini_api_key.zig");
+const opencode_api_key = @import("../auth/opencode_api_key.zig");
 const google_gemini_models = @import("../../gateway/google_gemini_models.zig");
 const secret = @import("../auth/secret.zig");
 const output_contracts = @import("../output/output_contracts.zig");
@@ -406,7 +407,7 @@ fn parseLoginArgs(rest: []const [:0]const u8) error{ InvalidLoginProviderArgs, A
         parsed.provider = provider_catalog.parse(name) orelse return error.InvalidLoginProviderArgs;
     }
     const provider = parsed.provider orelse .gateway;
-    if (parsed.api_key and provider != .gateway and provider != .google) return error.ApiKeyNeedsVercelOrGoogle;
+    if (parsed.api_key and provider != .gateway and provider != .google and provider != .opencode_go) return error.ApiKeyNeedsVercelOrGoogle;
     return parsed;
 }
 
@@ -2228,7 +2229,7 @@ fn activateProviderSelectionFallible(
                 else
                     "configure a Google credential first: run fx login google to use your Google AI Ultra plan, or, for a Gemini API key, run fx login google --api-key or set GEMINI_API_KEY",
                 .gateway => "configure a Gateway credential first",
-                .opencode_go => "configure an OpenCode Go credential first: set OPENCODE_API_KEY",
+                .opencode_go => "configure an OpenCode Go credential first: run fx login opencode-go or set OPENCODE_API_KEY",
                 .configured => profile_paths.displayText("configure the connection's auth in ~/.fx/settings.json first"),
             },
         );
@@ -2734,6 +2735,7 @@ fn runNonInteractiveWithDeps(
                 };
             }
             if (login_provider == .google) return runGoogleLogout(alloc, cfg, deps, &hangup_watch, &revocation_transport, logout_args.disconnect);
+            if (login_provider == .opencode_go) return runOpencodeLogout(alloc, deps, &hangup_watch);
             const wait_line: LogoutWaitLine = .{ .deps = deps, .text = LogoutWaitLine.fx_login };
             const result = login_flow.logout(alloc, revocation_transport.provider(), wait_line.notice()) catch |err| switch (err) {
                 error.SessionDeleteFailed => {
@@ -3829,7 +3831,7 @@ test "fx acp runs the login a client's terminal auth method appends to the edito
 fn runLoginCommand(alloc: Allocator, cfg: Config, deps: RunDeps, rest: []const [:0]const u8) !RunResult {
     const login_args = parseLoginArgs(rest) catch |err| {
         switch (err) {
-            error.ApiKeyNeedsVercelOrGoogle => try writeStderr(deps, "fx login: --api-key works only with vercel or google\n"),
+            error.ApiKeyNeedsVercelOrGoogle => try writeStderr(deps, "fx login: --api-key works only with vercel, google, or opencode-go\n"),
             error.InvalidLoginProviderArgs => {
                 try writeFlagFailure(alloc, deps, .login, rest);
                 try writeStderr(deps, "usage: fx " ++ builtin_commands.login_usage ++ "\n");
@@ -3849,9 +3851,15 @@ fn runLoginCommand(alloc: Allocator, cfg: Config, deps: RunDeps, rest: []const [
     if (login_args.api_key) {
         const saved = if (login_provider == .google)
             try runGeminiPasteSetup(alloc, deps, "fx login google")
+        else if (login_provider == .opencode_go)
+            try runOpencodePasteSetup(alloc, deps, "fx login opencode-go")
         else
             try runPasteSetup(alloc, cfg.secret_store, deps, "fx login");
-        if (saved and login_provider != .google) try writeNoteLine(deps, gateway_endpoint.inUseNote());
+        if (saved and login_provider != .google and login_provider != .opencode_go) try writeNoteLine(deps, gateway_endpoint.inUseNote());
+        return if (saved) .handled_success else .handled_failure;
+    }
+    if (login_provider == .opencode_go) {
+        const saved = try runOpencodePasteSetup(alloc, deps, "fx login opencode-go");
         return if (saved) .handled_success else .handled_failure;
     }
     // A hung-up terminal still ends the login before any request
@@ -4129,6 +4137,66 @@ fn writeGeminiKeyDeleteFailure(alloc: Allocator, deps: RunDeps) !void {
     const line = try alloc.print("fx logout: kept the saved Gemini API key. {s}\n", .{why});
     defer alloc.free(line);
     try writeStderr(deps, line);
+}
+
+/// Reads an OpenCode Go API key with hidden input and saves it to the
+/// profile file store, as `fx login google --api-key` does for Gemini.
+fn runOpencodePasteSetup(alloc: Allocator, deps: RunDeps, command: []const u8) !bool {
+    if (!try deps.setup_terminal_available(deps.setup_ctx)) {
+        try writePasteFailure(alloc, deps, command, "an interactive terminal is required to paste an API key");
+        return false;
+    }
+    try writeStderr(deps, "Paste OpenCode Go API key (input hidden): ");
+    const key = deps.read_masked_key(
+        deps.setup_ctx,
+        alloc,
+        deps.write_stderr,
+        deps.stderr_ctx,
+    ) catch |err| {
+        if (isTerminalOrOutputGone(err)) return err;
+        try writeStderr(deps, "\n");
+        try writePasteFailure(alloc, deps, command, "API key was not saved");
+        return false;
+    };
+    defer secret.zeroAndFree(alloc, key);
+    try writeStderr(deps, "\n");
+    opencode_api_key.save(alloc, key) catch |err| {
+        if (isTerminalOrOutputGone(err)) return err;
+        var buffer: [store_file.fix_text_bytes]u8 = undefined;
+        try writeKeyNotSaved(alloc, deps, command, opencode_api_key.refusalText(&buffer));
+        return false;
+    };
+    const message = try alloc.print("Saved OpenCode Go API key to {s}.\n", .{opencode_api_key.backend_label});
+    defer alloc.free(message);
+    try writeStdout(deps, message);
+    return true;
+}
+
+/// `fx logout opencode-go`. Removes the saved OpenCode Go API key; an
+/// OPENCODE_API_KEY environment value is the person's to unset.
+fn runOpencodeLogout(
+    alloc: Allocator,
+    deps: RunDeps,
+    hangup_watch: *StdoutHangupWatch,
+) !RunResult {
+    const key_deleted = opencode_api_key.delete(alloc) catch {
+        var buffer: [store_file.fix_text_bytes]u8 = undefined;
+        const why = opencode_api_key.refusalText(&buffer) orelse {
+            try writeStderr(deps, "fx logout: failed to durably remove saved OpenCode Go API key\n");
+            return .handled_failure;
+        };
+        const line = try alloc.print("fx logout: kept the saved OpenCode Go API key. {s}\n", .{why});
+        defer alloc.free(line);
+        try writeStderr(deps, line);
+        return .handled_failure;
+    };
+    if (hangup_watch.hungUp()) return error.TerminalHungUp;
+    if (key_deleted) {
+        try writeStdout(deps, "Signed out of OpenCode Go.\n");
+    } else {
+        try writeStdout(deps, "No OpenCode Go API key found.\n");
+    }
+    return .handled_success;
 }
 
 fn runGoogleLogout(
@@ -9696,13 +9764,15 @@ test "login --api-key stores a pasted key without a warning" {
     try std.testing.expectEqual(@as(u32, 0o600), stat.permissions.toMode() & 0o777);
 }
 
-test "login arguments take one provider and --api-key only for vercel and google" {
+test "login arguments take one provider and --api-key only for vercel, google, and opencode-go" {
     try std.testing.expectEqual(LoginArgs{}, try parseLoginArgs(&.{}));
     try std.testing.expectEqual(LoginArgs{ .provider = .codex }, try parseLoginArgs(&.{"codex"}));
     try std.testing.expectEqual(LoginArgs{ .provider = .google }, try parseLoginArgs(&.{"google"}));
     try std.testing.expectEqual(LoginArgs{ .provider = .gateway, .api_key = true }, try parseLoginArgs(&.{ "--api-key", "vercel" }));
     try std.testing.expectEqual(LoginArgs{ .provider = .google, .api_key = true }, try parseLoginArgs(&.{ "google", "--api-key" }));
     try std.testing.expectEqual(LoginArgs{ .provider = .google, .api_key = true }, try parseLoginArgs(&.{ "--api-key", "google" }));
+    try std.testing.expectEqual(LoginArgs{ .provider = .opencode_go, .api_key = true }, try parseLoginArgs(&.{ "opencode-go", "--api-key" }));
+    try std.testing.expectEqual(LoginArgs{ .provider = .opencode_go }, try parseLoginArgs(&.{"opencode-go"}));
     try std.testing.expectError(error.ApiKeyNeedsVercelOrGoogle, parseLoginArgs(&.{ "codex", "--api-key" }));
     try std.testing.expectError(error.InvalidLoginProviderArgs, parseLoginArgs(&.{ "vercel", "codex" }));
     try std.testing.expectError(error.InvalidLoginProviderArgs, parseLoginArgs(&.{"--bogus"}));
@@ -9776,6 +9846,38 @@ test "login google --api-key saves a pasted Gemini key with hidden input" {
     try std.testing.expect(std.mem.find(u8, capture.stderr.written(), "Paste Gemini API key (input hidden): ") != null);
     try std.testing.expectEqualStrings("Saved Gemini API key to profile file.\n", capture.stdout.written());
     const saved = (try gemini_api_key.load(alloc)) orelse return error.TestUnexpectedMissingGeminiKey;
+    defer secret.zeroAndFree(alloc, saved);
+    try std.testing.expectEqualStrings("paste-only-test-key", saved);
+}
+
+test "login opencode-go --api-key saves a pasted key with hidden input" {
+    const alloc = std.testing.allocator;
+    var tmp = std.testing.tmpDir(.{});
+    defer tmp.cleanup();
+    const home = try io_mod.dirRealpathAlloc(alloc, tmp.dir, ".");
+    defer alloc.free(home);
+    var environ = std.process.Environ.Map.init(alloc);
+    defer environ.deinit();
+    try putGeminiTestHome(&environ, home);
+    defer io_mod.resetEnvironForTest();
+
+    var capture = CaptureOutput.init(alloc);
+    defer capture.deinit();
+    var cfg = testConfig();
+    cfg.secret_store = capture.secretStore();
+
+    const result = try runIfRequestedWithDeps(
+        alloc,
+        &.{ @constCast("login"), @constCast("opencode-go"), @constCast("--api-key") },
+        cfg,
+        capture.deps(),
+    );
+
+    try std.testing.expectEqual(RunResult.handled_success, result);
+    try std.testing.expectEqual(@as(usize, 1), capture.setup_read_calls);
+    try std.testing.expect(std.mem.find(u8, capture.stderr.written(), "Paste OpenCode Go API key (input hidden): ") != null);
+    try std.testing.expectEqualStrings("Saved OpenCode Go API key to profile file.\n", capture.stdout.written());
+    const saved = (try opencode_api_key.load(alloc)) orelse return error.TestUnexpectedMissingOpencodeKey;
     defer secret.zeroAndFree(alloc, saved);
     try std.testing.expectEqualStrings("paste-only-test-key", saved);
 }

@@ -4,6 +4,7 @@ const builtin = @import("builtin");
 const chatgpt_oauth = @import("chatgpt_oauth.zig");
 const chatgpt_session = @import("chatgpt_session.zig");
 const gemini_api_key = @import("gemini_api_key.zig");
+const opencode_api_key = @import("opencode_api_key.zig");
 const google_oauth = @import("google_oauth.zig");
 const google_session = @import("google_session.zig");
 const grok_oauth = @import("grok_oauth.zig");
@@ -343,8 +344,8 @@ pub const missing_chatgpt_credential_message = "fx needs a Codex subscription lo
 pub const missing_chatgpt_interactive_credential_message = "Codex needs a subscription login. Run /login, open Connections, then choose Codex subscription.";
 pub const missing_grok_credential_message = "fx needs a Grok subscription login for this model. Run fx login grok.";
 pub const missing_grok_interactive_credential_message = "Grok needs a subscription login. Run /login, open Connections, then choose Grok subscription.";
-pub const missing_opencode_credential_message = "fx needs an OpenCode Go API key for this model. Set OPENCODE_API_KEY.";
-pub const missing_opencode_interactive_credential_message = "OpenCode Go needs an API key. Set OPENCODE_API_KEY, then switch again.";
+pub const missing_opencode_credential_message = "fx needs an OpenCode Go API key for this model. Run fx login opencode-go or set OPENCODE_API_KEY.";
+pub const missing_opencode_interactive_credential_message = "OpenCode Go needs an API key. Run fx login opencode-go or set OPENCODE_API_KEY, then switch again.";
 pub const google_login_options = "fx login google, fx login google --api-key, or set GEMINI_API_KEY";
 pub const missing_google_credential_message = "fx needs a Google login or Gemini API key for this model. Run " ++ google_login_options ++ ".";
 pub const missing_google_interactive_credential_message = "Run /provider google to sign in with your Google AI Ultra plan or enter a Gemini API key, or set GEMINI_API_KEY.";
@@ -744,7 +745,7 @@ pub fn loadSource(
         .chatgpt_subscription => loadChatGptCredential(alloc, transport, .if_needed),
         .grok_subscription => loadGrokCredential(alloc, transport, .if_needed),
         .gemini_api_key => loadGeminiApiKeyCredential(alloc),
-        .opencode_api_key => loadEnvCredential(alloc, "OPENCODE_API_KEY", source),
+        .opencode_api_key => loadOpencodeApiKeyCredential(alloc),
         .google_subscription => loadGoogleCredential(alloc, transport, .if_needed, null),
         .host_managed, .configured => null,
     };
@@ -840,7 +841,21 @@ pub fn sourceExists(
                 break :blk false;
             },
         },
-        .opencode_api_key => nonEmptyEnvValue("OPENCODE_API_KEY") != null,
+        .opencode_api_key => blk: {
+            if (nonEmptyEnvValue("OPENCODE_API_KEY") != null) break :blk true;
+            break :blk switch (opencode_api_key.presence()) {
+                .present => true,
+                .missing => false,
+                .unavailable => {
+                    debug_trace.logf(
+                        "auth",
+                        "source probe failed source=opencode_api_key err=StoredKeyUnreadable",
+                        .{},
+                    );
+                    return error.StoredKeyUnreadable;
+                },
+            };
+        },
         .host_managed, .configured => false,
     };
 }
@@ -866,7 +881,10 @@ pub fn sourcePresence(
             .present
         else
             gemini_api_key.presence(),
-        .opencode_api_key => if (nonEmptyEnvValue("OPENCODE_API_KEY") != null) .present else .missing,
+        .opencode_api_key => if (nonEmptyEnvValue("OPENCODE_API_KEY") != null)
+            .present
+        else
+            opencode_api_key.presence(),
         .google_subscription => google_session.presence(),
         .host_managed, .configured => .missing,
     };
@@ -1032,6 +1050,14 @@ fn loadGeminiApiKeyCredential(alloc: std.mem.Allocator) !?Credential {
     }
     const value = (try gemini_api_key.load(alloc)) orelse return null;
     return .{ .token = value, .source = .gemini_api_key };
+}
+
+fn loadOpencodeApiKeyCredential(alloc: std.mem.Allocator) !?Credential {
+    if (try loadEnvCredential(alloc, "OPENCODE_API_KEY", .opencode_api_key)) |env_credential| {
+        return env_credential;
+    }
+    const value = (try opencode_api_key.load(alloc)) orelse return null;
+    return .{ .token = value, .source = .opencode_api_key };
 }
 
 fn loadChatGptCredential(

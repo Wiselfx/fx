@@ -45,7 +45,7 @@ const login_providers = inCatalogOrder(&.{
     .{ .usage = "vercel", .description = "Vercel AI Gateway (the default when fx can't ask in a terminal)", .options = &login_option_docs },
     .{ .usage = "google", .description = "Sign in with Google (AI Ultra), or paste a Gemini API key with --api-key", .options = &google_login_options },
     .{ .usage = "codex", .description = "ChatGPT subscription" },
-    .{ .usage = "opencode-go", .description = "OpenCode Go subscription; set OPENCODE_API_KEY" },
+    .{ .usage = "opencode-go", .description = "OpenCode Go subscription; paste a key with --api-key, or set OPENCODE_API_KEY", .options = &opencode_login_options },
     .{ .usage = "grok", .description = "Grok subscription" },
 });
 
@@ -55,6 +55,10 @@ const login_option_docs = [_]command_specs.OptionDoc{
 
 const google_login_options = [_]command_specs.OptionDoc{
     .{ .flag = "--api-key", .description = "Paste a Gemini API key" },
+};
+
+const opencode_login_options = [_]command_specs.OptionDoc{
+    .{ .flag = "--api-key", .description = "Paste an OpenCode Go API key" },
 };
 
 const google_logout_option_docs = [_]command_specs.OptionDoc{
