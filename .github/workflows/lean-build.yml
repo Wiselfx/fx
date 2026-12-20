@@ -37,7 +37,7 @@ jobs:
         run: zig fmt --check src/lean
 
       - name: Build for this machine (aarch64 Linux)
-        run: zig build -Dlean -Dtarget=aarch64-linux-gnu
+        run: zig build -Dlean -Doptimize=ReleaseSafe -Dtarget=aarch64-linux-gnu
 
       - name: Upload fx
         uses: actions/upload-artifact@v4
