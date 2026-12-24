@@ -38,6 +38,9 @@ pub const Heading = struct {
     /// line naming each tool call, like `T12 shell: zig build test`.
     begins: []const u8 = "",
     tools: []const []const u8 = &.{},
+    /// Another agent's report or message opened the turn: its notes say
+    /// what it reported, since the compacted text keeps only its start.
+    from_agent: bool = false,
 };
 
 /// What one request asks notes for.
@@ -46,6 +49,10 @@ pub const Asked = struct {
     turns: []const Heading = &.{},
     /// A turn still in progress follows them; its number is not used.
     open: ?Heading = null,
+    /// Tool calls of the turn in progress stay in the conversation after the
+    /// ones `open` lists. Without them, the model has not answered the
+    /// results of the last calls listed yet.
+    open_calls_stay: bool = false,
     /// The highest number of each kind of entry so far, in `entry_kinds`
     /// order; new entries are numbered above them.
     highest: [entry_kinds.len]usize = @splat(0),
@@ -83,10 +90,12 @@ pub fn writeRequest(alloc: Allocator, text: *std.ArrayList(u8), asked: Asked) Al
         try text.appendSlice(alloc, "\nUnder each heading:\n" ++ in_between_label ++
             " one to three sentences on what the assistant did before its final reply: what it looked at, what it found, what it changed or decided. Leave out what the final reply already says. Write \"none\" when there was nothing.\n" ++
             "Then one line for every tool call of the turn, starting with its ID like `T<number>:`, at most 15 words: why it was used and what it showed that matters. Calls with one purpose may share a line that starts `T<first>\u{2013}T<last>:`.\n");
-        if (asked.open != null) try text.appendSlice(alloc, if (asked.after_conversation)
+        if (asked.open != null) try text.appendSlice(alloc, if (!asked.after_conversation)
+            "For the turn in progress, give its notes so far.\n"
+        else if (asked.open_calls_stay)
             "For the turn in progress, give its notes so far, through the last tool call listed under its heading; the calls after it stay in the conversation.\n"
         else
-            "For the turn in progress, give its notes so far.\n");
+            "For the turn in progress, give its notes so far, through the last tool call listed under its heading. None of its calls stay in the conversation, and the assistant has not yet read the results of the last ones listed: note what they returned.\n");
         try text.append(alloc, '\n');
     } else {
         try text.appendSlice(alloc, "\n\n");
@@ -98,7 +107,7 @@ pub fn writeRequest(alloc: Allocator, text: *std.ArrayList(u8), asked: Asked) Al
     });
     try text.appendSlice(alloc, "Facts:\nF1, F2, ...: facts the work depends on, from these turns: names, paths, values, results, causes.\n\n" ++
         "Decisions:\nD1, D2, ...: each decision and why. When it changes an earlier entry, end with \"replaces\" and that entry's ID.\n\n" ++
-        "Status:\nS1, S2, ...: where each part of the work stands now. When it updates an earlier entry, or answers or finishes an earlier open entry, end with \"replaces\" and that entry's ID.\n\n" ++
+        "Status:\nS1, S2, ...: where each part of the work stands as of the last tool call listed above, as its results show. A call whose results the assistant has not acted on yet is not done: say what it returned, and put what is left under Open. When it updates an earlier entry, or answers or finishes an earlier open entry, end with \"replaces\" and that entry's ID.\n\n" ++
         "Open:\nO1, O2, ...: questions waiting on the user, and next steps the user asked for.\n\n");
     if (asked.fold > 0) try writeEarlierSection(alloc, text, asked.fold, asked.after_conversation);
     try text.appendSlice(alloc, "Never repeat or rewrite an entry that already exists; add a new one that replaces it. Write \"none\" under a section with nothing new.");
@@ -169,6 +178,7 @@ fn writeHeadingRest(alloc: Allocator, text: *std.ArrayList(u8), turn: Heading) A
         try text.print(alloc, " (T{d}\u{2013}T{d})", .{ turn.first_tool, turn.last_tool });
     }
     if (turn.begins.len > 0) try text.print(alloc, ", which begins \u{201c}{s}\u{201d}", .{turn.begins});
+    if (turn.from_agent) try text.appendSlice(alloc, "; another agent's report or message opened it: its In between says what that reported");
     try text.append(alloc, '\n');
     for (turn.tools) |line| try text.print(alloc, "  {s}\n", .{line});
 }
@@ -1332,6 +1342,22 @@ test "the request asks only for the new turns and numbers entries after the high
     try testing.expect(std.mem.find(u8, text.items, "will not be available later") != null);
     try testing.expect(std.mem.find(u8, text.items, "in progress") == null);
     try testing.expect(std.mem.find(u8, text.items, "Under each heading") == null);
+}
+
+test "the request asks for status as of the last tool call listed, and a call not acted on yet is not done" {
+    // A summary that wrote a read file as processed made the model skip it:
+    // the assistant had not yet acted on the read when the turn was compacted.
+    var text: std.ArrayList(u8) = .empty;
+    defer text.deinit(testing.allocator);
+    const turns = [_]Heading{.{ .number = 1, .first_tool = 1, .last_tool = 2 }};
+    for ([_]bool{ true, false }) |after_conversation| {
+        text.clearRetainingCapacity();
+        try writeRequest(testing.allocator, &text, .{ .turns = &turns, .open = .{ .number = 0, .first_tool = 3, .last_tool = 4 }, .saved = true, .after_conversation = after_conversation });
+        try testing.expect(std.mem.find(u8, text.items, "\nStatus:\nS1, S2, ...: where each part of the work stands as of the last tool call listed above, as its results show. A call whose results the assistant has not acted on yet is not done: say what it returned, and put what is left under Open.") != null);
+        try testing.expect(std.mem.find(u8, text.items, "stands now") == null);
+        // An update still closes the entry it replaces.
+        try testing.expect(std.mem.find(u8, text.items, "or answers or finishes an earlier open entry, end with \"replaces\" and that entry's ID.") != null);
+    }
 }
 
 test "a heading counts with its tool calls or a title after it, but not inside a sentence" {

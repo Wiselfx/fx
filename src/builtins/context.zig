@@ -497,7 +497,11 @@ fn selectProjectContext(alloc: Allocator, options: SelectionOptions) context_con
                 if (pathing.pathInside(home_root, options.workspace_root)) {
                     try collectLaunchAncestorCandidates(arena, &scratch, home_root, options.workspace_root, options.delivered_sources);
                 } else {
-                    try scratch.addOmission(options.workspace_root, .home_outside_workspace);
+                    // Workspace, global, and nested AGENTS.md files still load; only
+                    // the launch-ancestor walk stops at HOME. Reporting `from="."`
+                    // misleads models into treating root or global rules as omitted,
+                    // so keep this topology note trace-only (R6.4).
+                    logBoundedOmission(.home_outside_workspace, options.workspace_root);
                 }
             }
 
@@ -4323,7 +4327,7 @@ test "hosts without instruction files skip home probes and still report carried-
     try std.testing.expect(std.mem.find(u8, context.notices[0], "(not a safe local path)") != null);
 }
 
-test "HOME availability failures and non-ancestor diagnostics stay explicit" {
+test "HOME availability failures stay explicit while non-ancestor topology stays trace-only" {
     const alloc = std.testing.allocator;
     var tmp = std.testing.tmpDir(.{});
     defer tmp.cleanup();
@@ -4345,14 +4349,26 @@ test "HOME availability failures and non-ancestor diagnostics stay explicit" {
     try std.testing.expectEqual(@as(usize, 1), unavailable.notices.len);
     try std.testing.expect(std.mem.find(u8, unavailable.notices[0], "set HOME") != null);
 
+    try writeTestFile(tmp.dir, "home/.fx/AGENTS.md", "GLOBAL_OUTSIDE_RULE");
+    try writeTestFile(tmp.dir, "outside/AGENTS.md", "ANCESTOR_OUTSIDE_RULE");
+    try writeTestFile(tmp.dir, "outside/work/AGENTS.md", "PROJECT_OUTSIDE_RULE");
+
     var non_ancestor = try gatherProjectContextWithHome(alloc, .{ .workspace_root = outside }, home);
     defer non_ancestor.deinit(alloc);
-    try std.testing.expect(std.mem.find(
-        u8,
-        non_ancestor.modelVisibleBytes(),
-        "reason=\"workspace is not below home\"",
-    ) != null);
+    const visible = non_ancestor.modelVisibleBytes();
+    try std.testing.expect(std.mem.find(u8, visible, "reason=\"workspace is not below home\"") == null);
+    try std.testing.expect(std.mem.find(u8, visible, "<project-rules-omitted") == null);
+    try std.testing.expect(std.mem.find(u8, visible, project_instruction_guidance) != null);
+    try std.testing.expect(std.mem.find(u8, visible, "GLOBAL_OUTSIDE_RULE") != null);
+    try std.testing.expect(std.mem.find(u8, visible, "PROJECT_OUTSIDE_RULE") != null);
+    try std.testing.expect(std.mem.find(u8, visible, "ANCESTOR_OUTSIDE_RULE") == null);
+    try std.testing.expectEqual(@as(usize, 2), non_ancestor.delivered_sources.len);
     try std.testing.expectEqual(@as(usize, 0), non_ancestor.notices.len);
+
+    var relative = try gatherProjectContextWithHome(alloc, .{ .workspace_root = "outside/work" }, home);
+    defer relative.deinit(alloc);
+    try std.testing.expect(std.mem.find(u8, relative.modelVisibleBytes(), "reason=\"unsafe target\"") != null);
+    try std.testing.expect(std.mem.find(u8, relative.modelVisibleBytes(), "reason=\"workspace is not below home\"") == null);
 
     var equal = try gatherProjectContextWithHome(alloc, .{ .workspace_root = home }, home);
     defer equal.deinit(alloc);
@@ -5092,6 +5108,7 @@ fn readSmallFile(arena: Allocator, path: []const u8, max_bytes: usize) ![]const 
 }
 
 fn parseGitHubRepoIdentityFromConfig(arena: Allocator, config: []const u8) !?GitHubRepoIdentity {
+    if (std.mem.findScalar(u8, config, 0) != null) return null;
     var in_origin = false;
     var lines = std.mem.splitScalar(u8, config, '\n');
     while (lines.next()) |line| {
@@ -5942,7 +5959,7 @@ fn appendTransient(input: TransientContextInput, arena: Allocator, messages: *st
         input.model,
         input.turn_selection,
     );
-    const content = if (input.interactive)
+    const content = if (input.interactive or input.questions_answerable)
         turn_context
     else
         try arena.print(
@@ -6051,6 +6068,32 @@ test "interactive runtime context omits repo-specific verification note" {
         try expectNotContains(content, "Tests under tests/evals");
         try expectNotContains(content, "verify with focused checks");
     }
+}
+
+test "noninteractive runtime context omits question-UI note when questions are answerable" {
+    var rt = PromptContextFixture{ .interactive = false, .permission_mode = .auto };
+    defer rt.deinit(std.testing.allocator);
+
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    var answerable_input = rt.transientInput();
+    answerable_input.questions_answerable = true;
+    var answerable: std.ArrayList(ChatMessage) = .empty;
+    try appendTransient(answerable_input, arena, &answerable);
+    try std.testing.expectEqual(@as(usize, 2), answerable.items.len);
+    try expectContains(answerable.items[0].content.?, "<fx-turn-context>");
+    try expectNotContains(answerable.items[0].content.?, "this is a noninteractive run");
+    try expectNotContains(answerable.items[0].content.?, "with no question UI");
+    try std.testing.expectEqualStrings(permissionModeContext(.auto), answerable.items[1].content.?);
+
+    var unanswerable_input = rt.transientInput();
+    unanswerable_input.questions_answerable = false;
+    var unanswerable: std.ArrayList(ChatMessage) = .empty;
+    try appendTransient(unanswerable_input, arena, &unanswerable);
+    try std.testing.expectEqual(@as(usize, 2), unanswerable.items.len);
+    try expectContains(unanswerable.items[0].content.?, "this is a noninteractive run with no question UI");
 }
 
 test "runtime context lists active added roots without treating them as instructions" {
@@ -6692,4 +6735,18 @@ test "rule updates handle nested edits/deletions and materialize reused rules wh
     try std.testing.expect(std.mem.find(u8, root_deleted.content.?, "SHARED_RULES_V1") != null);
     try std.testing.expectEqual(@as(usize, 1), root_deleted.removed.len);
     try std.testing.expectEqualStrings(root_path, root_deleted.removed[0]);
+}
+
+test "git config null byte rejected when parsing GitHub repo identity" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const arena = arena_state.allocator();
+
+    const clean = "[remote \"origin\"]\n\turl = https://github.com/org/repo.git\n";
+    const parsed = (try parseGitHubRepoIdentityFromConfig(arena, clean)).?;
+    try std.testing.expectEqualStrings("org/repo", parsed.repo);
+    try std.testing.expectEqualStrings("repo", parsed.repo_name);
+
+    const with_nul = "[remote \"origin\"]\n\turl = https://github.com/org/repo.git\n# note\x00\n";
+    try std.testing.expectEqual(@as(?GitHubRepoIdentity, null), try parseGitHubRepoIdentityFromConfig(arena, with_nul));
 }

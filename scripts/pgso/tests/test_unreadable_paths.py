@@ -3308,7 +3308,8 @@ class UnreadablePathTests(unittest.TestCase):
         made: list[pathlib.Path] = []
 
         def merge_then_lock(argv, **_kwargs):
-            temporary = pathlib.Path(argv[3])
+            temporary = pathlib.Path(argv[argv.index("-o") + 1])
+            self.assertEqual(output.parent, temporary.parent)
             temporary.write_bytes(b"profile")
             made.append(temporary)
             if lock:
@@ -3421,9 +3422,10 @@ class UnreadablePathTests(unittest.TestCase):
         log = self.root / "logs" / "tool.json"
         log.parent.mkdir()
         with self.subTest(case="a refused write"):
-            with denied("write_text", log), self.assertRaises(PgsoError) as raised:
+            with denied("open", log), self.assertRaises(PgsoError) as raised:
                 write(log)
             self.assertEqual(f"could not write command log: {log}: Permission denied", str(raised.exception))
+            self.assertFalse(log.exists())
         log.parent.chmod(0o555)
         try:
             if mode_holds(lambda: (log.parent / "probe").write_text("x")):
@@ -3702,7 +3704,9 @@ class UnreadablePathTests(unittest.TestCase):
 
         def merge_then(failure):
             def run_checked(argv, **_kwargs):
-                pathlib.Path(argv[3]).write_bytes(b"profile")
+                temporary = pathlib.Path(argv[argv.index("-o") + 1])
+                self.assertEqual(output.parent, temporary.parent)
+                temporary.write_bytes(b"profile")
                 if failure is not None:
                     raise failure
             return run_checked

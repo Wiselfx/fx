@@ -105,6 +105,7 @@ class Corpus:
     scenarios: tuple[Scenario, ...]
     intentional_exclusions: tuple[tuple[str, str], ...]
     verification_scenarios: tuple[Scenario, ...] = ()
+    pr_ci_only_scenarios: tuple[Scenario, ...] = ()
 
     @property
     def training_test_files(self) -> tuple[str, ...]:
@@ -131,12 +132,24 @@ class Corpus:
         )
 
     @property
+    def pr_ci_only_test_files(self) -> tuple[str, ...]:
+        return tuple(
+            scenario.test_file
+            for scenario in self.pr_ci_only_scenarios
+            if scenario.test_file is not None
+        )
+
+    @property
     def test_files(self) -> tuple[str, ...]:
         return (*self.training_test_files, *self.verification_test_files)
 
     @property
     def candidate_scenarios(self) -> tuple[Scenario, ...]:
         return (*self.scenarios, *self.verification_scenarios)
+
+    @property
+    def weekly_backstop_scenarios(self) -> tuple[Scenario, ...]:
+        return (*self.verification_scenarios, *self.pr_ci_only_scenarios)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -346,9 +359,9 @@ def _parse_scenario(
         if not found:
             raise PgsoError(f"test file does not exist: {test_file}")
     if workload_file is not None:
-        if phase != "training":
+        if phase not in ("training", "verification"):
             raise PgsoError(
-                f"workload scenario {name} is only supported in training scenarios"
+                f"workload scenario {name} is only supported in training and verification scenarios"
             )
         if (
             not isinstance(workload_file, str)
@@ -382,14 +395,16 @@ def _parse_scenario(
             raise PgsoError(f"workload file does not exist: {workload_file}")
 
     direct_profile_runs_ok = (
-        argv[0] == "{binary}"
+        phase == "training"
+        and argv[0] == "{binary}"
         and test_file is None
         and workload_file is None
         and not requires_tmux
         and not allow_keychain
     )
     workload_profile_runs_ok = (
-        workload_file is not None
+        phase == "training"
+        and workload_file is not None
         and not allow_keychain
     )
     if profile_runs != 1 and not (direct_profile_runs_ok or workload_profile_runs_ok):
@@ -479,21 +494,28 @@ def load_corpus(
         _parse_scenario(raw, defaults=defaults, repo_root=root, phase="verification")
         for raw in raw_verification_scenarios
     )
-    candidate_scenarios = (*scenarios, *verification_scenarios)
-    names = [scenario.name for scenario in candidate_scenarios]
+    raw_pr_ci_only = document.get("pr_ci_only_scenarios", [])
+    if not isinstance(raw_pr_ci_only, list):
+        raise PgsoError("pr_ci_only_scenarios must be a list")
+    pr_ci_only_scenarios = tuple(
+        _parse_scenario(raw, defaults=defaults, repo_root=root, phase="pr_ci_only")
+        for raw in raw_pr_ci_only
+    )
+    all_scenarios = (*scenarios, *verification_scenarios, *pr_ci_only_scenarios)
+    names = [scenario.name for scenario in all_scenarios]
     if len(set(names)) != len(names):
         raise PgsoError("duplicate scenario name in corpus manifest")
 
     test_files = [
         scenario.test_file
-        for scenario in candidate_scenarios
+        for scenario in all_scenarios
         if scenario.test_file is not None
     ]
     if len(set(test_files)) != len(test_files):
         raise PgsoError("duplicate corpus test file")
     workload_files = [
         scenario.workload_file
-        for scenario in scenarios
+        for scenario in (*scenarios, *verification_scenarios)
         if scenario.workload_file is not None
     ]
     if len(set(workload_files)) != len(workload_files):
@@ -559,6 +581,7 @@ def load_corpus(
         scenarios=scenarios,
         intentional_exclusions=tuple(sorted(exclusions.items())),
         verification_scenarios=verification_scenarios,
+        pr_ci_only_scenarios=pr_ci_only_scenarios,
     )
 
 
@@ -1366,10 +1389,10 @@ def _check_on_control(
             command_runner=command_runner,
             retry_failed_tmux=False,
         )
-    except (PgsoError, OSError) as control_error:
-        # _run_scenarios wraps each scenario's error, whatever its type, a
-        # cancel's too, in a CorpusRunError raised from it.
-        if _caused_by(control_error, PipelineCancelled):
+    except (PgsoError, PipelineCancelled, OSError) as control_error:
+        # _run_scenarios wraps ordinary scenario errors in a CorpusRunError
+        # raised from them, while PipelineCancelled propagates directly.
+        if isinstance(control_error, PipelineCancelled) or _caused_by(control_error, PipelineCancelled):
             return _cancelled(scenario, control_error, started)
         scenario_error = control_error.__cause__ if isinstance(control_error, CorpusRunError) else control_error
         if isinstance(scenario_error, CommandFailed):
@@ -1418,12 +1441,12 @@ def run_behavior_corpus(
                 bun=bun,
                 command_runner=command_runner,
             )
-        except Exception as unexpected:
+        except (Exception, PipelineCancelled) as unexpected:
             # The control run only explains the failure, so an error of its
             # own, such as a bug in its setup or a cancel before its run,
             # must not replace the candidate's error and the shard's failure
             # records with it.
-            if _caused_by(unexpected, PipelineCancelled):
+            if isinstance(unexpected, PipelineCancelled) or _caused_by(unexpected, PipelineCancelled):
                 check = _cancelled(scenario, unexpected, started)
             else:
                 check = _not_run(scenario, unexpected, started)
@@ -1474,10 +1497,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         corpus = load_corpus(arguments.manifest)
         lines = [_list_line("training", scenario.name, _scenario_owner(scenario)) for scenario in corpus.scenarios]
         lines += [_list_line("verification", scenario.name, _scenario_owner(scenario)) for scenario in corpus.verification_scenarios]
+        lines += [_list_line("pr-ci-only", scenario.name, _scenario_owner(scenario)) for scenario in corpus.pr_ci_only_scenarios]
         lines.append("intentional exclusions:")
         lines += [_list_line(test_file, reason) for test_file, reason in corpus.intentional_exclusions]
         show_result("".join(f"{line}\n" for line in lines))
-    except (PgsoError, OSError) as error:
+    except (PgsoError, PipelineCancelled, OSError) as error:
         # An OSError that no step turned into a PgsoError, such as a path a
         # caller gave in a folder fx cannot search, ends the run the same
         # way: one escaped entry, not a traceback.

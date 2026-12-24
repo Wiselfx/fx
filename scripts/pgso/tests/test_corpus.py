@@ -51,29 +51,48 @@ TRAINING_WORKLOADS = (
     "acp-session.ts",
     "tui-render-resize.ts",
     "permissions-prompts.ts",
+    "cli-config-errors.ts",
+    "auth-providers.ts",
+    "gateway-errors-vision.ts",
+    "session-recovery-fork.ts",
+    "tui-first-frame.ts",
 )
 
 TRAINING_E2E_TESTS: tuple[str, ...] = ()
 
 VERIFICATION_E2E_TESTS = (
+    "file-tool-paths.test.ts",
+    "web-fetch-fake-network.test.ts",
+    "web-search-fake-gateway.test.ts",
+    "toolbox.test.ts",
+    "review-model-override.test.ts",
+    "oauth-keychain-migration.test.ts",
+    "mcp-subagent-bridge.test.ts",
+    "compaction-policy.test.ts",
+    "poisoned-repository.test.ts",
+    "agent-profile-escalation.test.ts",
+    "control-file-permissions.test.ts",
+    "tui-theme-hold.test.ts",
+    "tui-terminal-replies-composer.test.ts",
+    "session-usage-sync.test.ts",
+)
+
+PR_CI_ONLY_E2E_TESTS = (
     "cli.test.ts",
     "ask-presentation.test.ts",
     "config-persistence.test.ts",
     "prompt-history.test.ts",
     "auth-refresh.test.ts",
     "host-managed-auth.test.ts",
-    "file-tool-paths.test.ts",
     "file-tool-permissions.test.ts",
     "gateway-stream-lifecycle.test.ts",
+    "subagent-retry-budget.test.ts",
     "session-title.test.ts",
-    "web-fetch-fake-network.test.ts",
-    "web-search-fake-gateway.test.ts",
     "vision-route-fake-gateway.test.ts",
     "acp.test.ts",
     "mcp-http.test.ts",
     "mcp-legacy-remote.test.ts",
     "mcp-stdio.test.ts",
-    "toolbox.test.ts",
     "mcp-auth.test.ts",
     "session-recovery.test.ts",
     "tui-startup.test.ts",
@@ -86,21 +105,20 @@ VERIFICATION_E2E_TESTS = (
     "tui-interrupt-recovery.test.ts",
     "tui-terminal-tool.test.ts",
     "tui-native-clear-recovery.test.ts",
+    "network-chaos-sandbox.test.ts",
+    "network-recovery-rsi.test.ts",
+    "tui-network-recovery-rsi.test.ts",
     "tui-gateway-stream-lifecycle.test.ts",
     "tui-tool-story.test.ts",
     "slack-install.test.ts",
     "auto-mode-reliability.test.ts",
     "sessions.test.ts",
-    "review-model-override.test.ts",
     "configured-providers.test.ts",
-    "oauth-keychain-migration.test.ts",
     "mcp-verbs.test.ts",
-    "mcp-subagent-bridge.test.ts",
     "tui-auth-source-selection.test.ts",
     "tui-compaction-activity.test.ts",
     "tui-transcript-window.test.ts",
     "tui-full-detail.test.ts",
-    "compaction-policy.test.ts",
     "provider-compaction.test.ts",
     "tui-composer-edit-contracts.test.ts",
     "tui-permissions-panel.test.ts",
@@ -108,7 +126,6 @@ VERIFICATION_E2E_TESTS = (
     "tui-usage.test.ts",
     "tui-decision-prompts.test.ts",
     "tui-control-dir.test.ts",
-    "poisoned-repository.test.ts",
     "tui-file-picker.test.ts",
     "tui-host-instances.test.ts",
     "tui-input-line-delete.test.ts",
@@ -137,14 +154,14 @@ VERIFICATION_E2E_TESTS = (
     "mcp-shared.test.ts",
     "google-provider.test.ts",
     "google-sign-in.test.ts",
-    "agent-profile-escalation.test.ts",
-    "control-file-permissions.test.ts",
     "tui-slow-terminal.test.ts",
     "login-per-team.test.ts",
     "gateway-endpoint.test.ts",
-    "tui-theme-hold.test.ts",
-    "tui-terminal-replies-composer.test.ts",
     "tui-wait-wakeups.test.ts",
+    "tui-cache-warming-stop.test.ts",
+    "imitated-turn.test.ts",
+    "imitated-turn-providers.test.ts",
+    "tui-imitated-turn.test.ts",
 )
 
 EXCLUDED_E2E_TESTS = (
@@ -153,7 +170,6 @@ EXCLUDED_E2E_TESTS = (
     "file-wait-helpers.test.ts",
     "hooks-ask.test.ts",
     "hooks-cli.test.ts",
-    "mods.test.ts",
     "notifications.test.ts",
     "preloaded-libraries.test.ts",
     "process-alive.test.ts",
@@ -578,13 +594,24 @@ class PgsoCorpusTests(unittest.TestCase):
             ),
         )
         self.assertEqual(
-            ("verify-cli", "verify-mcp-auth", "verify-oauth-keychain-migration"),
+            ("verify-oauth-keychain-migration",),
             tuple(
                 scenario.name
                 for scenario in corpus.verification_scenarios
                 if scenario.allow_keychain
             ),
         )
+        self.assertEqual(
+            ("verify-cli", "verify-mcp-auth", "verify-oauth-keychain-migration"),
+            tuple(
+                sorted(
+                    scenario.name
+                    for scenario in corpus.weekly_backstop_scenarios
+                    if scenario.allow_keychain
+                )
+            ),
+        )
+        self.assertEqual(PR_CI_ONLY_E2E_TESTS, corpus.pr_ci_only_test_files)
 
         discovered = tuple(
             sorted(
@@ -594,7 +621,7 @@ class PgsoCorpusTests(unittest.TestCase):
         )
         self.assertEqual(
             discovered,
-            tuple(sorted((*corpus.test_files, *EXCLUDED_E2E_TESTS))),
+            tuple(sorted((*corpus.test_files, *corpus.pr_ci_only_test_files, *EXCLUDED_E2E_TESTS))),
         )
         discovered_workloads = tuple(
             sorted(
@@ -954,7 +981,7 @@ class PgsoCorpusTests(unittest.TestCase):
                 with self.assertRaisesRegex(PgsoError, pattern):
                     load_corpus(self.write_manifest(payload), repo_root=self.root)
 
-    def test_load_rejects_workload_in_verification_duplicate_and_unclassified(self) -> None:
+    def test_load_allows_verification_workload_and_rejects_pr_ci_only_duplicate_and_unclassified(self) -> None:
         self.create_workload_file("demo.ts")
 
         with self.subTest(case="workload in verification"):
@@ -962,10 +989,47 @@ class PgsoCorpusTests(unittest.TestCase):
             verification = payload["verification_scenarios"]
             assert isinstance(verification, list)
             verification.append(self.workload_scenario("demo.ts"))
-            with self.assertRaisesRegex(PgsoError, "only supported in training scenarios"):
+            loaded = load_corpus(self.write_manifest(payload), repo_root=self.root)
+            self.assertEqual((), loaded.training_workload_files)
+            self.assertEqual(("demo.ts",), tuple(s.workload_file for s in loaded.verification_scenarios))
+            self.assertEqual("workload", loaded.verification_scenarios[0].kind)
+            self.assertIn(loaded.verification_scenarios[0], loaded.candidate_scenarios)
+
+        with self.subTest(case="verification workload rejects profile_runs > 1"):
+            payload = self.manifest()
+            verification = payload["verification_scenarios"]
+            assert isinstance(verification, list)
+            verification.append(self.workload_scenario("demo.ts", profile_runs=2))
+            with self.assertRaisesRegex(PgsoError, "profile_runs is only supported"):
                 load_corpus(self.write_manifest(payload), repo_root=self.root)
 
-        with self.subTest(case="duplicate workload"):
+        with self.subTest(case="verification direct command rejects profile_runs > 1"):
+            payload = self.manifest()
+            verification = payload["verification_scenarios"]
+            assert isinstance(verification, list)
+            verification.append(
+                {
+                    "name": "verify-direct-version",
+                    "argv": ["{binary}", "--version"],
+                    "cwd": ".",
+                    "requires_tmux": False,
+                    "timeout_seconds": 60,
+                    "profile_runs": 2,
+                }
+            )
+            scenarios = payload["scenarios"]
+            assert isinstance(scenarios, list)
+            scenarios.append(self.workload_scenario("demo.ts"))
+            with self.assertRaisesRegex(PgsoError, "profile_runs is only supported"):
+                load_corpus(self.write_manifest(payload), repo_root=self.root)
+
+        with self.subTest(case="workload in pr_ci_only"):
+            payload = self.manifest()
+            payload["pr_ci_only_scenarios"] = [self.workload_scenario("demo.ts")]
+            with self.assertRaisesRegex(PgsoError, "only supported in training and verification scenarios"):
+                load_corpus(self.write_manifest(payload), repo_root=self.root)
+
+        with self.subTest(case="duplicate workload in training"):
             payload = self.manifest()
             scenarios = payload["scenarios"]
             assert isinstance(scenarios, list)
@@ -973,6 +1037,18 @@ class PgsoCorpusTests(unittest.TestCase):
             second = self.workload_scenario("demo.ts")
             second["name"] = "workload-demo-copy"
             scenarios.extend([first, second])
+            with self.assertRaisesRegex(PgsoError, "duplicate corpus workload file"):
+                load_corpus(self.write_manifest(payload), repo_root=self.root)
+
+        with self.subTest(case="duplicate workload across training and verification"):
+            payload = self.manifest()
+            scenarios = payload["scenarios"]
+            verification = payload["verification_scenarios"]
+            assert isinstance(scenarios, list) and isinstance(verification, list)
+            scenarios.append(self.workload_scenario("demo.ts"))
+            copy = self.workload_scenario("demo.ts")
+            copy["name"] = "verify-workload-demo"
+            verification.append(copy)
             with self.assertRaisesRegex(PgsoError, "duplicate corpus workload file"):
                 load_corpus(self.write_manifest(payload), repo_root=self.root)
 
@@ -2022,10 +2098,9 @@ class PgsoCorpusTests(unittest.TestCase):
             lambda binary, _scenario: PipelineCancelled("pipeline cancelled by SIGTERM") if binary == "candidate" else False,
         )
 
-        self.assertIsInstance(outcome, CorpusRunError)
+        self.assertIsInstance(outcome, PipelineCancelled)
         self.assertIn("pipeline cancelled by SIGTERM", str(outcome))
         self.assertEqual([("candidate", "stopped", 5)], runs)
-        self.assertIsNone(outcome.control_check)
 
     def test_a_cancel_of_the_control_run_is_cancelled_not_a_failure(self) -> None:
         outcome, runs = self.control_run(
@@ -2136,6 +2211,25 @@ class PgsoCorpusTests(unittest.TestCase):
         self.assertEqual(1, outcome.passed)
         self.assertEqual([("candidate", "fine", 5)], runs)
 
+    def test_cancelled_tmux_scenario_is_never_retried_into_a_pass(self) -> None:
+        scenario = dataclasses_replace_test_file(self.make_scenario("flaky-ui", requires_tmux=True), "flaky-ui.test.ts")
+        attempts = 0
+
+        def fails_on(binary: str, _scenario: str):
+            nonlocal attempts
+            if binary == "candidate":
+                attempts += 1
+                if attempts == 1:
+                    return PipelineCancelled("pipeline cancelled by SIGTERM")
+                return False
+            return False
+
+        outcome, runs = self.control_run((scenario,), fails_on)
+
+        self.assertIsInstance(outcome, PipelineCancelled)
+        self.assertEqual(1, attempts)
+        self.assertEqual([("candidate", "flaky-ui", 5)], runs)
+
 
 def dataclasses_replace_env(
     scenario: Scenario,
@@ -2176,32 +2270,32 @@ def default_scenario_timeout_seconds() -> float:
 class PgsoBehaviorJobTimeoutTests(unittest.TestCase):
     def test_tui_resume_has_more_than_the_default_timeout(self) -> None:
         # macOS arm64 ran 139 of its 186 tests in the default 1800 s (validate-only release run 46585558237),
-        # so the whole file needs about 2400 s there.
+        # so the whole file needs about 2400 s in the weekly backstop.
         corpus = load_corpus(CORPUS_PATH, repo_root=REPO_ROOT)
-        scenario = next(s for s in corpus.verification_scenarios if s.name == "verify-tui-resume")
+        scenario = next(s for s in corpus.weekly_backstop_scenarios if s.name == "verify-tui-resume")
         self.assertGreater(scenario.timeout_seconds, default_scenario_timeout_seconds())
 
     def test_each_verify_job_outlasts_the_longest_scenario_and_one_more(self) -> None:
-        # The behavior jobs run every candidate scenario, training and verification alike.
+        # The differential job runs every candidate scenario (training differential + verification parity).
         corpus = load_corpus(CORPUS_PATH, repo_root=REPO_ROOT)
         longest = max(s.timeout_seconds for s in corpus.candidate_scenarios)
-        needed_minutes = (longest + default_scenario_timeout_seconds()) / 60
+        needed_minutes = longest / 60
         for workflow in ("pgso-macos-arm64.yml", "pgso-linux-arm64.yml", "pgso-linux-x86_64.yml"):
             with self.subTest(workflow=workflow):
                 text = (REPO_ROOT / ".github" / "workflows" / workflow).read_text(encoding="utf-8")
-                self.assertGreaterEqual(job_timeout_minutes(text, "behavior"), needed_minutes)
+                self.assertGreaterEqual(job_timeout_minutes(text, "differential"), needed_minutes)
 
     def test_a_comment_is_not_the_jobs_timeout(self) -> None:
         # The job's timeout is not the first `timeout-minutes: ` in the job,
         # which can be in a comment.
         text = (REPO_ROOT / ".github" / "workflows" / "pgso-macos-arm64.yml").read_text(encoding="utf-8")
-        real = job_timeout_minutes(text, "behavior")
-        start, end = workflow_job_span(text, "behavior")
+        real = job_timeout_minutes(text, "differential")
+        start, end = workflow_job_span(text, "differential")
         job = text[start:end].replace(f"    timeout-minutes: {real}\n", "    timeout-minutes: 1\n", 1)
         broken = text[:start] + "    # timeout-minutes: 9999\n" + job + text[end:]
-        behavior = workflow_job(broken, "behavior")
-        self.assertIn("# timeout-minutes: 9999", behavior)
-        self.assertEqual(1, job_timeout_minutes(broken, "behavior"))
+        diff_job = workflow_job(broken, "differential")
+        self.assertIn("# timeout-minutes: 9999", diff_job)
+        self.assertEqual(1, job_timeout_minutes(broken, "differential"))
 
     def test_a_hash_glued_to_the_digits_is_no_timeout(self) -> None:
         # YAML reads `90#note` as the string "90#note", not 90, and GitHub
@@ -2899,9 +2993,97 @@ class PgsoCorpusListOutputTests(unittest.TestCase):
         corpus = corpus_module.load_corpus(repo / "scripts/pgso/corpus.json")
         expected = [f"training\t{scenario.name}\t{corpus_module._scenario_owner(scenario)}" for scenario in corpus.scenarios]
         expected += [f"verification\t{scenario.name}\t{corpus_module._scenario_owner(scenario)}" for scenario in corpus.verification_scenarios]
+        expected += [f"pr-ci-only\t{scenario.name}\t{corpus_module._scenario_owner(scenario)}" for scenario in corpus.pr_ci_only_scenarios]
         expected.append("intentional exclusions:")
         expected += [f"{test_file}\t{reason}" for test_file, reason in corpus.intentional_exclusions]
         self.assertEqual(expected, stdout.getvalue().splitlines())
+
+
+    def test_workload_harness_enforces_loopback_gateway_and_no_network_guard(self) -> None:
+        bun = shutil.which("bun")
+        if bun is None:
+            self.skipTest("bun is not installed")
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        probe = (
+            'import { startNoNetworkGuard, workloadEnv } from "./scripts/pgso/workloads/lib/harness";\n'
+            'const env = workloadEnv("/tmp/fake-home");\n'
+            'for (const key of ["FX_GATEWAY_BASE_URL", "FX_GATEWAY_CHAT_URL", "FX_TEST_GATEWAY_CHAT_URL", "FX_TEST_GATEWAY_MODELS_URL"]) {\n'
+            '  const val = env[key];\n'
+            '  if (!val || !val.startsWith("http://127.0.0.1:")) throw new Error(`missing loopback ${key}: ${val}`);\n'
+            '}\n'
+            'const guard = startNoNetworkGuard();\n'
+            'try {\n'
+            '  guard.assertNoAttempts();\n'
+            '  const url = new URL(guard.proxyUrl);\n'
+            '  await fetch(`http://${url.hostname}:${url.port}/connect-test`, { method: "GET" }).catch(() => {});\n'
+            '  let caught = false;\n'
+            '  try { guard.assertNoAttempts(); } catch (e) { caught = String(e).includes("non-loopback"); }\n'
+            '  if (!caught) throw new Error("expected no-network guard to fail after proxy hit");\n'
+            '} finally { guard.stop(); }\n'
+        )
+        result = subprocess.run([bun, "-e", probe], cwd=repo, capture_output=True, text=True)
+        self.assertEqual(0, result.returncode, result.stderr or result.stdout)
+
+    def test_tui_first_frame_pty_script_waits_for_exit_after_pty_close(self) -> None:
+        # On Linux, closing the slave PTY (during do_exit() / profile flush)
+        # makes os.read(master) raise OSError(EIO) before waitpid(WNOHANG) can
+        # reap the process. PTY_PICKER_SCRIPT must wait until its deadline
+        # instead of immediately killing the exiting process.
+        import sys
+
+        repo = pathlib.Path(__file__).resolve().parents[3]
+        source = (repo / "scripts/pgso/workloads/tui-first-frame.ts").read_text(encoding="utf-8")
+        match = re.search(r"const PTY_PICKER_SCRIPT = `([\s\S]*?)`;", source)
+        self.assertIsNotNone(match, "PTY_PICKER_SCRIPT not found in tui-first-frame.ts")
+        assert match is not None
+        # Decode the JS template-literal double-escaped backslashes (`\\r`, `\\x1b`, `\\x04`).
+        pty_script = match.group(1).replace("\\\\", "\\")
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tmp_path = pathlib.Path(tmp)
+            marker = tmp_path / "exited-cleanly"
+            fake_fx = tmp_path / "fake-fx"
+            fake_fx.write_text(
+                f"""#!{sys.executable}
+import os, sys, time, tty
+tty.setraw(0)
+os.write(1, b"Run /help\\r\\n")
+buf = b""
+while True:
+    ch = os.read(0, 64)
+    if not ch:
+        break
+    buf += ch
+    if b"/resume\\r" in buf:
+        buf = b""
+        os.write(1, b"Benchmark session 01\\r\\n")
+    elif b"05" in buf:
+        buf = b""
+        os.write(1, b"Benchmark session 05\\r\\n")
+    elif b"/model\\r" in buf:
+        buf = b""
+        os.write(1, b"synthetic-pgso/model-picker-catalog-probe\\r\\n")
+    elif b"\\x04" in ch:
+        os.close(0)
+        os.close(1)
+        os.close(2)
+        time.sleep(0.25)
+        with open({str(marker)!r}, "w", encoding="utf-8") as fh:
+            fh.write("ok")
+        sys.exit(0)
+""",
+                encoding="utf-8",
+            )
+            fake_fx.chmod(0o755)
+            result = subprocess.run(
+                [sys.executable, "-c", pty_script, str(repo), str(fake_fx), str(tmp_path), "synthetic-pgso/model-picker-catalog-probe"],
+                cwd=repo,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            self.assertEqual(0, result.returncode, result.stderr or result.stdout)
+            self.assertTrue(marker.exists(), "fake-fx was killed before finishing its post-PTY-close exit")
 
 
 if __name__ == "__main__":

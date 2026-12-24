@@ -47,7 +47,8 @@ const CachedReviewHold = struct {
             risk: permission_auto_classifier.Risk,
             rationale: []u8,
         },
-        evidence_incomplete,
+        /// Owned copy of `PermissionOutcome.review_explanation`, when present.
+        evidence_incomplete: ?[]u8,
     },
 };
 
@@ -63,7 +64,7 @@ pub const TurnReviewCache = struct {
     pub fn deinit(self: *TurnReviewCache, alloc: Allocator) void {
         for (self.holds.items) |entry| switch (entry.detail) {
             .caution => |caution| alloc.free(caution.rationale),
-            .evidence_incomplete => {},
+            .evidence_incomplete => |explanation| if (explanation) |text| alloc.free(text),
         };
         self.holds.deinit(alloc);
         self.* = .{};
@@ -105,10 +106,14 @@ pub const TurnReviewCache = struct {
                     } },
                 });
             },
-            .review_evidence_incomplete => try self.holds.append(alloc, .{
-                .exact_id = exact_id,
-                .detail = .evidence_incomplete,
-            }),
+            .review_evidence_incomplete => {
+                const explanation = if (outcome.review_explanation) |text| try alloc.dupe(u8, text) else null;
+                errdefer if (explanation) |text| alloc.free(text);
+                try self.holds.append(alloc, .{
+                    .exact_id = exact_id,
+                    .detail = .{ .evidence_incomplete = explanation },
+                });
+            },
             .user_denied, .parent_denied, .parent_unanswered, .auto_denied, .review_unavailable, .policy_denied, .permission_required => unreachable,
         }
     }
@@ -135,9 +140,10 @@ pub const TurnReviewCache = struct {
                         .rationale = caution.rationale,
                     },
                 },
-                .evidence_incomplete => .{
+                .evidence_incomplete => |explanation| .{
                     .decision = .deny,
                     .denial_reason = .review_evidence_incomplete,
+                    .review_explanation = explanation,
                 },
             };
         }
@@ -983,6 +989,49 @@ test "turn review cache reuses only exact deterministic holds" {
     }) == null);
 }
 
+test "TurnReviewCache preserves and frees review_explanation on evidence_incomplete" {
+    const alloc = std.testing.allocator;
+    var cache: TurnReviewCache = .{};
+    defer cache.deinit(alloc);
+
+    const call = ToolCall{
+        .id = "wf_1",
+        .name = "write_file",
+        .arguments_json = "{\"path\":\"/tmp/big.txt\",\"content\":\"x\"}",
+    };
+    const explanation = try alloc.dupe(u8, "Serialized diff is 70000 bytes, exceeding the 64 KiB (65536-byte) automatic-review cap.");
+    try cache.remember(alloc, call, .{
+        .decision = .deny,
+        .denial_reason = .review_evidence_incomplete,
+        .review_explanation = explanation,
+    });
+    // Cache must own its own copy independently of the caller's slice.
+    alloc.free(explanation);
+
+    const hit = cache.cached(.{
+        .id = "wf_2",
+        .name = call.name,
+        .arguments_json = call.arguments_json,
+    }) orelse return error.TestExpectedPermissionDenial;
+    try std.testing.expectEqual(types.ToolPermissionDenialReason.review_evidence_incomplete, hit.denial_reason.?);
+    try std.testing.expectEqualStrings(
+        "Serialized diff is 70000 bytes, exceeding the 64 KiB (65536-byte) automatic-review cap.",
+        hit.review_explanation orelse return error.TestExpectedEqual,
+    );
+
+    const bare_call = ToolCall{
+        .id = "sh_1",
+        .name = "shell",
+        .arguments_json = "{\"action\":\"run\",\"command\":\"echo x\"}",
+    };
+    try cache.remember(alloc, bare_call, .{
+        .decision = .deny,
+        .denial_reason = .review_evidence_incomplete,
+    });
+    const bare_hit = cache.cached(bare_call) orelse return error.TestExpectedPermissionDenial;
+    try std.testing.expect(bare_hit.review_explanation == null);
+}
+
 test "the same action is reviewed again after an unavailable review until the turn's budget ends" {
     const alloc = std.testing.allocator;
     var cache: TurnReviewCache = .{};
@@ -1155,6 +1204,15 @@ pub fn requestToolPermissionTraced(
         return permissionErrorOutcome(arena, call, mode, err, target_class, ctx);
     };
     if (hooks.observer) |observer| observer.emit(.{ .permission_end = .{ .call = call, .decision = outcome.decision } });
+    if (revalidation == null) if (outcome.warning) |warning| {
+        hooks.pushWarningNotice(warning) catch |err| debug_trace.eventf(
+            "permission",
+            "warning_notice_failed",
+            ctx,
+            "call_id={s} name={s} err={s}",
+            .{ call.id, call.name, @errorName(err) },
+        );
+    };
     tracePermissionOutcome(call, mode, local_grants.len, target_class, ctx, outcome);
     return outcome;
 }
@@ -1246,7 +1304,10 @@ fn classifyPermissionTarget(hooks: *const AgentRuntimeDeps, arena: Allocator, ca
     const target = hooks.permission_target_for_call(hooks.ctx, arena, call, advertised_dynamic_tool_names) catch |err| {
         return if (err == error.PathOutsideWorkspace) "true" else "unknown";
     };
-    const path_part = if (std.mem.find(u8, target, "::")) |sep| target[0..sep] else target;
+    const path_part = if (permissions.commandTargetParts(target)) |parts|
+        permissions.commandTargetCwd(arena, parts.written_cwd) catch return "unknown"
+    else
+        target;
     if (!std.Io.Dir.path.isAbsolute(path_part)) return "not_path";
     return if (pathing.pathInside(workspace_root, path_part)) "false" else "true";
 }
@@ -1305,7 +1366,7 @@ fn appendLocalGrant(arena: Allocator, grants: *std.ArrayList(PermissionGrant), g
     else
         permissions.sessionGrantAllowed(grants.items, grant.tool_name, grant.target_path);
     if (covered) return;
-    try grants.append(arena, grant);
+    try types.appendPermissionGrantCopy(arena, grants, grant);
 }
 
 test "an MCP grant is kept beside another whose identity would match it as a pattern" {
@@ -1323,6 +1384,52 @@ test "an MCP grant is kept beside another whose identity would match it as a pat
     try appendLocalGrant(arena, &grants, .{ .tool_name = @constCast("mcp_select_tool"), .target_path = @constCast("1:s*"), .shell_epoch = 0 });
     try appendLocalGrant(arena, &grants, .{ .tool_name = @constCast("mcp_select_tool"), .target_path = @constCast("1:s_"), .shell_epoch = 0 });
     try std.testing.expectEqual(@as(usize, 4), grants.items.len);
+}
+
+test "appendLocalGrant copies grant strings into arena and skips duplicates" {
+    const scratch = std.testing.allocator;
+    var turn_arena = std.heap.ArenaAllocator.init(scratch);
+    defer turn_arena.deinit();
+    const arena = turn_arena.allocator();
+    var grants: std.ArrayList(PermissionGrant) = .empty;
+
+    {
+        const tool_buf = try scratch.dupe(u8, "write_file");
+        defer scratch.free(tool_buf);
+        const path_buf = try scratch.dupe(u8, "/tmp/a.txt");
+        defer scratch.free(path_buf);
+        try appendLocalGrant(arena, &grants, .{ .tool_name = tool_buf, .target_path = path_buf, .shell_epoch = 2 });
+        try appendLocalGrant(arena, &grants, .{ .tool_name = tool_buf, .target_path = path_buf, .shell_epoch = 2 });
+        @memset(tool_buf, 'X');
+        @memset(path_buf, 'X');
+    }
+
+    try std.testing.expectEqual(@as(usize, 1), grants.items.len);
+    try std.testing.expectEqualStrings("write_file", grants.items[0].tool_name);
+    try std.testing.expectEqualStrings("/tmp/a.txt", grants.items[0].target_path);
+    try std.testing.expectEqual(@as(u64, 2), grants.items[0].shell_epoch);
+    try std.testing.expect(permissions.sessionGrantAllowed(grants.items, "write_file", "/tmp/a.txt"));
+
+    try appendLocalGrant(arena, &grants, .{ .tool_name = @constCast("write_file"), .target_path = @constCast("/tmp/a.txt"), .shell_epoch = 2 });
+    try std.testing.expectEqual(@as(usize, 1), grants.items.len);
+
+    {
+        const mcp_tool_buf = try scratch.dupe(u8, "mcp_s__tool");
+        defer scratch.free(mcp_tool_buf);
+        const mcp_path_buf = try scratch.dupe(u8, "1:s4:tool");
+        defer scratch.free(mcp_path_buf);
+        try appendLocalGrant(arena, &grants, .{ .tool_name = mcp_tool_buf, .target_path = mcp_path_buf, .shell_epoch = 3 });
+        try appendLocalGrant(arena, &grants, .{ .tool_name = mcp_tool_buf, .target_path = mcp_path_buf, .shell_epoch = 3 });
+        @memset(mcp_tool_buf, 'X');
+        @memset(mcp_path_buf, 'X');
+    }
+
+    try std.testing.expectEqual(@as(usize, 2), grants.items.len);
+    const matched = permissions.mcpGrantMatch(grants.items, "mcp_s__tool", "1:s4:tool") orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(u64, 3), matched.shell_epoch);
+
+    try appendLocalGrant(arena, &grants, .{ .tool_name = @constCast("mcp_s__tool"), .target_path = @constCast("1:s4:tool"), .shell_epoch = 3 });
+    try std.testing.expectEqual(@as(usize, 2), grants.items.len);
 }
 
 /// The grants keep `shell_epoch`, the epoch the answer was given in, not the
